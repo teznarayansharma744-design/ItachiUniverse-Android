@@ -1,9 +1,13 @@
 package com.itachi.universe;
 
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -12,7 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 
-/** Every lecture of one unit as a card, with "Play video" and "View PDF" buttons. */
+/** Every lecture of one folder as a card (thumbnail + Play / PDF / Download). The PDF tab lists documents as their own cards. */
 public class LecturesActivity extends BaseActivity {
     private static final int ALL = 0, VIDEO = 1, PDF = 2;
 
@@ -20,11 +24,11 @@ public class LecturesActivity extends BaseActivity {
     private Models.UnitItem unit;
     private int filter = ALL;
     private LinearLayout tabsRow, list;
-    private final Map<Integer, TextView> dlButtons = new HashMap<>();
+    private final Map<Integer, RingButton> dlButtons = new HashMap<>();
     private final Map<Integer, DownloadPanel> dlPanels = new HashMap<>();
     private final Runnable dlRefresh = () -> {
         if (!alive()) return;
-        for (Map.Entry<Integer, TextView> e : dlButtons.entrySet()) styleDl(e.getKey(), e.getValue());
+        for (Map.Entry<Integer, RingButton> e : dlButtons.entrySet()) styleDl(e.getKey(), e.getValue());
         for (DownloadPanel p : dlPanels.values()) p.refresh();
     };
 
@@ -33,12 +37,11 @@ public class LecturesActivity extends BaseActivity {
 
     private Models.UnitItem batchDirect;
 
-    private void styleDl(int id, TextView b) {
+    private void styleDl(int id, RingButton b) {
         int p = Downloads.progress(id);
-        int col = b.getCurrentTextColor();
-        if (p >= 0) { b.setText("Downloading " + p + "%  \u00B7  tap to cancel"); UI.withIcon(b, R.drawable.ic_close, 16); }
-        else if (Downloads.has(this, id)) { b.setText("Saved offline  \u00B7  tap to remove"); UI.withIcon(b, R.drawable.ic_check, 16); }
-        else { b.setText("Download"); UI.withIcon(b, R.drawable.ic_download, 16); }
+        if (p >= 0) b.set(R.drawable.ic_close, UI.text(this), p);
+        else if (Downloads.has(this, id)) b.set(R.drawable.ic_check, UI.TEAL, -1);
+        else b.set(R.drawable.ic_download, UI.text(this), -1);
     }
 
     /** Name of the folder these lectures sit in: "Subject / Unit", just the subject, or the batch. */
@@ -133,57 +136,180 @@ public class LecturesActivity extends BaseActivity {
             t.setPadding(0, UI.dp(this, 40), 0, 0);
             list.addView(t, UI.matchWrap());
         }
-        for (Models.Lecture l : items) list.addView(lectureCard(l));
+        for (Models.Lecture l : items) list.addView(filter == PDF ? pdfCard(l) : lectureCard(l));
+    }
+
+    private LinearLayout.LayoutParams gap(int top) {
+        LinearLayout.LayoutParams p = UI.matchWrap();
+        p.topMargin = UI.dp(this, top);
+        return p;
+    }
+
+    private static String clock(int secs) { return Progress.clock(secs); }
+
+    /** Thumbnail with a play (or lock) icon in the middle and the video length in the corner. */
+    private View thumb(Models.Lecture l, boolean locked) {
+        FrameLayout f = new FrameLayout(this);
+        boolean pdfOnly = !l.hasVideo;
+        int tint = pdfOnly ? UI.PINK : UI.INDIGO;
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{(tint & 0x00FFFFFF) | 0xFF000000, 0xFF1A0C10});
+        g.setCornerRadius(UI.dp(this, 14));
+        f.setBackground(g);
+        f.setClipToOutline(true);
+        f.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        if (l.hasVideo) {
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            f.addView(img, new FrameLayout.LayoutParams(-1, -1));
+            Thumbs.load(this, img, l.id);
+        }
+        View shade = new View(this);
+        shade.setBackgroundColor(0x33000000);
+        f.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams ic = new FrameLayout.LayoutParams(UI.dp(this, 36), UI.dp(this, 36), Gravity.CENTER);
+        ImageView mark = new ImageView(this);
+        mark.setScaleType(ImageView.ScaleType.CENTER);
+        mark.setImageDrawable(UI.icon(this, locked ? R.drawable.ic_lock : pdfOnly ? R.drawable.ic_pdf : R.drawable.ic_play, 18, Color.WHITE));
+        mark.setBackground(UI.box(0x73000000, UI.dp(this, 18), 0x40FFFFFF, 1));
+        f.addView(mark, ic);
+        int len = l.hasVideo ? Progress.length(this, l.id, l.duration) : 0;
+        if (len > 0) {
+            TextView t = UI.tv(this, clock(len), 10, true, Color.WHITE);
+            t.setPadding(UI.dp(this, 6), UI.dp(this, 2), UI.dp(this, 6), UI.dp(this, 2));
+            t.setBackground(UI.box(0xB3000000, UI.dp(this, 6), 0, 0));
+            FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            tp.setMargins(0, 0, UI.dp(this, 6), UI.dp(this, 6));
+            f.addView(t, tp);
+        }
+        return f;
+    }
+
+    private View statusTag(Models.Lecture l, boolean locked) {
+        if (l.hasVideo && Progress.watched(this, l.id)) return UI.withIcon(UI.tv(this, "Watched", 11, true, UI.TEAL), R.drawable.ic_check, 13);
+        if (l.hasVideo && Progress.percent(this, l.id) > 0) return UI.tv(this, Progress.percent(this, l.id) + "% watched", 11, true, UI.INDIGO);
+        if (Access.isDemo() && l.free) return UI.tv(this, "FREE", 11, true, UI.TEAL);
+        return null;
     }
 
     private View lectureCard(Models.Lecture l) {
         boolean locked = Access.isDemo() && !l.free;
         boolean pdfOnly = !l.hasVideo;
-        LinearLayout card = UI.card(this, 22, 16, null, null);
+        LinearLayout card = UI.card(this, 22, 10, null, null);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(UI.iconTile(this, pdfOnly ? R.drawable.ic_pdf : R.drawable.ic_play, pdfOnly ? UI.PINK : UI.INDIGO, 40));
-        TextView title = UI.tv(this, l.title, 16, true, UI.text(this));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
-        tp.leftMargin = UI.dp(this, 12);
-        top.addView(title, tp);
-        if (l.hasVideo && Progress.watched(this, l.id)) {
-            top.addView(UI.withIcon(UI.tv(this, "Watched", 11, true, UI.TEAL), R.drawable.ic_check, 13));
-        } else if (l.hasVideo && Progress.percent(this, l.id) > 0) {
-            top.addView(UI.tv(this, Progress.percent(this, l.id) + "%", 11, true, UI.INDIGO));
-        } else if (Access.isDemo() && l.free) top.addView(UI.tv(this, "FREE", 11, true, UI.TEAL));
-        else if (locked) top.addView(UI.iconView(this, R.drawable.ic_lock, 17, UI.dim(this)));
-        card.addView(top, UI.matchWrap());
-        card.addView(UI.space(this, 12));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        View.OnClickListener open = v -> {
+            if (locked) Access.showPremiumRequired(this); else if (pdfOnly) openPdf(l); else play(l);
+        };
+        View th = thumb(l, locked);
+        th.setOnClickListener(open);
+        row.addView(th, new LinearLayout.LayoutParams(0, UI.dp(this, 104), 0.4f));
 
-        LinearLayout actions = new LinearLayout(this);
-        if (l.hasVideo) {
-            actions.addView(UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_play, "Play video",
-                    v -> { if (locked) Access.showPremiumRequired(this); else play(l); }),
-                    new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = UI.tv(this, l.title, 14, true, UI.text(this));
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        right.addView(title, UI.matchWrap());
+        TextView folder = UI.tv(this, folderLabel(), 11, false, UI.dim(this));
+        folder.setSingleLine(true);
+        folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        right.addView(folder, gap(2));
+        View tag = statusTag(l, locked);
+        if (tag != null) right.addView(tag, gap(2));
+
+        TextView main = pdfOnly
+                ? UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "Open PDF", open)
+                : UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_play, "Play", open);
+        main.setPadding(UI.dp(this, 10), UI.dp(this, 9), UI.dp(this, 10), UI.dp(this, 9));
+        right.addView(main, gap(8));
+
+        boolean canDl = l.hasVideo && !Access.isDemo();   // no downloads in demo mode
+        if ((l.hasVideo && l.hasPdf) || canDl) {
+            LinearLayout small = new LinearLayout(this);
+            small.setGravity(Gravity.CENTER_VERTICAL);
+            if (l.hasVideo && l.hasPdf) {
+                TextView pdf = UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "PDF",
+                        v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); });
+                pdf.setPadding(UI.dp(this, 10), UI.dp(this, 8), UI.dp(this, 10), UI.dp(this, 8));
+                small.addView(pdf, new LinearLayout.LayoutParams(0, -2, 1f));
+            } else {
+                small.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+            if (canDl) {
+                RingButton dl = new RingButton(this);
+                dl.setOnClickListener(v -> { if (locked) Access.showPremiumRequired(this); else onDlTap(l); });
+                styleDl(l.id, dl);
+                dlButtons.put(l.id, dl);
+                LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(UI.dp(this, 40), UI.dp(this, 40));
+                dp.leftMargin = UI.dp(this, 8);
+                small.addView(dl, dp);
+            }
+            right.addView(small, gap(6));
         }
-        if (l.hasVideo && l.hasPdf) actions.addView(UI.space(this, 1), UI.lp(UI.dp(this, 10), 1));
-        if (l.hasPdf) {
-            actions.addView(UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "View PDF",
-                    v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); }),
-                    new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-        card.addView(actions, UI.matchWrap());
-        if (l.hasVideo && !Access.isDemo()) {   // no downloads in demo mode
-            TextView dl = UI.pillButton(this, "", v -> { if (locked) Access.showPremiumRequired(this); else onDlTap(l); });
-            styleDl(l.id, dl);
-            dlButtons.put(l.id, dl);
-            LinearLayout.LayoutParams dp = UI.matchWrap();
-            dp.topMargin = UI.dp(this, 10);
-            card.addView(dl, dp);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, -2, 0.6f);
+        rp.leftMargin = UI.dp(this, 12);
+        row.addView(right, rp);
+        card.addView(row, UI.matchWrap());
+
+        if (canDl) {
             DownloadPanel panel = new DownloadPanel(this, l.id);
             dlPanels.put(l.id, panel);
-            LinearLayout.LayoutParams pp = UI.matchWrap();
-            pp.topMargin = UI.dp(this, 12);
-            card.addView(panel, pp);
+            card.addView(panel, gap(10));
             panel.refresh();
         }
+
+        LinearLayout.LayoutParams lp = UI.matchWrap();
+        lp.bottomMargin = UI.dp(this, 12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    /** The PDF tab: one card per document, with a page tile instead of a video thumbnail. */
+    private View pdfCard(Models.Lecture l) {
+        boolean locked = Access.isDemo() && !l.free;
+        View.OnClickListener open = v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); };
+        LinearLayout card = UI.card(this, 22, 12, null, open);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout page = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{UI.PINK, UI.INDIGO});
+        g.setCornerRadius(UI.dp(this, 12));
+        page.setBackground(g);
+        ImageView pi = new ImageView(this);
+        pi.setScaleType(ImageView.ScaleType.CENTER);
+        pi.setImageDrawable(UI.icon(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, 24, Color.WHITE));
+        page.addView(pi, new FrameLayout.LayoutParams(-1, -1));
+        TextView lab = UI.tv(this, "PDF", 10, true, Color.WHITE);
+        FrameLayout.LayoutParams lpL = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lpL.bottomMargin = UI.dp(this, 6);
+        page.addView(lab, lpL);
+        row.addView(page, new LinearLayout.LayoutParams(UI.dp(this, 62), UI.dp(this, 82)));
+
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        TextView title = UI.tv(this, l.title, 15, true, UI.text(this));
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(title, UI.matchWrap());
+        TextView folder = UI.tv(this, folderLabel(), 11, false, UI.dim(this));
+        folder.setSingleLine(true);
+        folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(folder, gap(2));
+        String note = Downloads.hasPdf(this, l.id) ? "Saved offline" : l.hasVideo ? "Notes of a video lecture" : "Study material";
+        TextView n = UI.tv(this, note, 11, true, Downloads.hasPdf(this, l.id) ? UI.TEAL : UI.dim(this));
+        if (Downloads.hasPdf(this, l.id)) UI.withIcon(n, R.drawable.ic_check, 13);
+        mid.addView(n, gap(4));
+        TextView btn = UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "Open PDF", open);
+        btn.setPadding(UI.dp(this, 10), UI.dp(this, 9), UI.dp(this, 10), UI.dp(this, 9));
+        mid.addView(btn, gap(8));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mp.leftMargin = UI.dp(this, 14);
+        row.addView(mid, mp);
+        card.addView(row, UI.matchWrap());
 
         LinearLayout.LayoutParams lp = UI.matchWrap();
         lp.bottomMargin = UI.dp(this, 12);
@@ -221,7 +347,7 @@ public class LecturesActivity extends BaseActivity {
         Intent i = new Intent(this, PdfActivity.class);
         i.putExtra("id", l.id);
         i.putExtra("title", l.title);
-        i.putExtra("subtitle", subject.name + " / " + unit.name);
+        i.putExtra("subtitle", folderLabel());
         startActivity(i);
     }
 }

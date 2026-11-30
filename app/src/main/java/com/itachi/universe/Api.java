@@ -161,6 +161,13 @@ public final class Api {
         return new Models.PlaySource(baseUrl + "/media/" + lectureId + "/" + kind, authHeaders());
     }
 
+    /** Tells the server how long a lecture video is (stored only if it did not know yet). */
+    public static void reportDuration(int lectureId, int seconds) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("seconds", seconds);
+        call("POST", "/lectures/" + lectureId + "/duration", b);
+    }
+
     public static JsonArray catalogJson() throws ApiException {
         return call("GET", "/catalog", null).getAsJsonObject().getAsJsonArray("batches");
     }
@@ -372,6 +379,18 @@ public final class Api {
             throw ex;
         }
         return decoded == null ? new JsonObject() : decoded;
+    }
+
+    /** Fetches a small public image (a lecture thumbnail). */
+    public static byte[] fetchImage(String url) throws ApiException {
+        Request req = new Request.Builder().url(url).build();
+        OkHttpClient c = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build();
+        try (Response r = c.newCall(req).execute()) {
+            if (r.code() != 200 || r.body() == null) throw new ApiException("No thumbnail.");
+            return r.body().bytes();
+        } catch (IOException e) {
+            throw new ApiException("No thumbnail.");
+        }
     }
 
     /** Downloads a file (PDF). Used by the PDF screen. */

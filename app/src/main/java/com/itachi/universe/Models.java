@@ -17,6 +17,7 @@ public final class Models {
         public int id;
         public String title;
         public boolean hasVideo, hasPdf, free;
+        public int duration;   // seconds, 0 = not known yet
     }
 
     public static class UnitItem {
@@ -127,6 +128,7 @@ public final class Models {
             lec.hasVideo = bool(l, "has_video");
             lec.hasPdf = bool(l, "has_pdf");
             lec.free = bool(l, "free");
+            lec.duration = num(l, "duration");
             into.lectures.add(lec);
         }
     }
