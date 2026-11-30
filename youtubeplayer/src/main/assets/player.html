@@ -155,11 +155,37 @@
             }
         }
 
+        // The true position. Plyr's own currentTime can go stale after seeking, so ask the YouTube embed.
+        function nowTime() {
+            try {
+                if (player.embed && typeof player.embed.getCurrentTime === 'function') {
+                    const v = player.embed.getCurrentTime();
+                    if (isFinite(v)) return v;
+                }
+            } catch (e) { }
+            return player.currentTime || 0;
+        }
+
+        // Skip forward / back from where the video really is now. Taps that come quickly stack on the
+        // previous target, because the embed needs a moment before it reports the new position.
+        let lastSeekAt = 0, lastTarget = 0;
+        window.seekBy = function (s) {
+            const base = (Date.now() - lastSeekAt < 1200) ? lastTarget : nowTime();
+            const d = player.duration || 0;
+            let t = Math.max(0, base + s);
+            if (isFinite(d) && d > 0) t = Math.min(t, d);
+            lastSeekAt = Date.now();
+            lastTarget = t;
+            player.currentTime = t;
+        };
+
+        window.seekAbs = function (t) { lastSeekAt = Date.now(); lastTarget = t; player.currentTime = t; };
+
         // Position / duration, 3-4 times a second, for the native seek bar
         setInterval(function () {
             try {
                 const d = player.duration || 0;
-                notifyAndroid('time', { t: player.currentTime || 0, d: isFinite(d) ? d : 0 });
+                notifyAndroid('time', { t: nowTime(), d: isFinite(d) ? d : 0 });
             } catch (e) { }
         }, 300);
 

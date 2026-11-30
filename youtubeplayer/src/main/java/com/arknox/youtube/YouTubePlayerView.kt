@@ -204,7 +204,14 @@ class YouTubePlayerView @JvmOverloads constructor(
     /** Seek to an absolute position, in seconds. */
     fun seekTo(seconds: Float) {
         if (isPageLoaded) {
-            evaluateJavascript("if(player) player.currentTime=$seconds", null)
+            evaluateJavascript("if(window.seekAbs) seekAbs($seconds); else if(player) player.currentTime=$seconds", null)
+        }
+    }
+
+    /** Jump forward (positive) or back (negative) from the position the video is really at right now. */
+    fun seekBy(seconds: Float) {
+        if (isPageLoaded) {
+            evaluateJavascript("if(window.seekBy) seekBy($seconds)", null)
         }
     }
 

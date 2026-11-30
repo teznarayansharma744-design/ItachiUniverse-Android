@@ -552,7 +552,8 @@ public class YtControls extends FrameLayout {
     private void skip(int sec) {
         float t = pos + sec;
         t = dur > 0 ? clamp(t, 0f, dur) : Math.max(0f, t);
-        mediaSeek(t);
+        if (yt != null) yt.seekBy(sec);   // relative to the real position, never to a stale one
+        else mediaSeek(t);
         pos = t;
         updateSeek();
         showHud(sec > 0 ? "+" + sec + "s" : sec + "s", 600);
