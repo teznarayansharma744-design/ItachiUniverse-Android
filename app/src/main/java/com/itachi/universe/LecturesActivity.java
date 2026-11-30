@@ -185,13 +185,6 @@ public class LecturesActivity extends BaseActivity {
         return f;
     }
 
-    private View statusTag(Models.Lecture l, boolean locked) {
-        if (l.hasVideo && Progress.watched(this, l.id)) return UI.withIcon(UI.tv(this, "Watched", 11, true, 0xFFFF8A7A), R.drawable.ic_check, 13);
-        if (l.hasVideo && Progress.percent(this, l.id) > 0) return UI.tv(this, Progress.percent(this, l.id) + "% watched", 11, true, UI.PINK);
-        if (Access.isDemo() && l.free) return UI.tv(this, "FREE", 11, true, UI.PINK);
-        return null;
-    }
-
     private View lectureCard(Models.Lecture l) {
         boolean locked = Access.isDemo() && !l.free;
         boolean pdfOnly = !l.hasVideo;
@@ -217,8 +210,6 @@ public class LecturesActivity extends BaseActivity {
         folder.setSingleLine(true);
         folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
         right.addView(folder, gap(2));
-        View tag = statusTag(l, locked);
-        if (tag != null) right.addView(tag, gap(2));
 
         TextView main = UI.tv(this, pdfOnly ? "Open PDF" : "Play", 14, true, Color.WHITE);
         main.setGravity(Gravity.CENTER);
