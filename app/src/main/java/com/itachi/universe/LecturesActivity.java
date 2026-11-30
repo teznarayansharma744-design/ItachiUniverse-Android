@@ -186,9 +186,9 @@ public class LecturesActivity extends BaseActivity {
     }
 
     private View statusTag(Models.Lecture l, boolean locked) {
-        if (l.hasVideo && Progress.watched(this, l.id)) return UI.withIcon(UI.tv(this, "Watched", 11, true, UI.TEAL), R.drawable.ic_check, 13);
-        if (l.hasVideo && Progress.percent(this, l.id) > 0) return UI.tv(this, Progress.percent(this, l.id) + "% watched", 11, true, UI.INDIGO);
-        if (Access.isDemo() && l.free) return UI.tv(this, "FREE", 11, true, UI.TEAL);
+        if (l.hasVideo && Progress.watched(this, l.id)) return UI.withIcon(UI.tv(this, "Watched", 11, true, 0xFFFF8A7A), R.drawable.ic_check, 13);
+        if (l.hasVideo && Progress.percent(this, l.id) > 0) return UI.tv(this, Progress.percent(this, l.id) + "% watched", 11, true, UI.PINK);
+        if (Access.isDemo() && l.free) return UI.tv(this, "FREE", 11, true, UI.PINK);
         return null;
     }
 
@@ -220,10 +220,17 @@ public class LecturesActivity extends BaseActivity {
         View tag = statusTag(l, locked);
         if (tag != null) right.addView(tag, gap(2));
 
-        TextView main = pdfOnly
-                ? UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "Open PDF", open)
-                : UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_play, "Play", open);
-        main.setPadding(UI.dp(this, 10), UI.dp(this, 9), UI.dp(this, 10), UI.dp(this, 9));
+        TextView main = UI.tv(this, pdfOnly ? "Open PDF" : "Play", 14, true, Color.WHITE);
+        main.setGravity(Gravity.CENTER);
+        main.setPadding(UI.dp(this, 10), UI.dp(this, 10), UI.dp(this, 10), UI.dp(this, 10));
+        GradientDrawable mg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                pdfOnly ? new int[]{UI.PINK, 0xFFFF9A59} : new int[]{UI.TEAL, UI.PINK});
+        mg.setCornerRadius(UI.dp(this, 15));
+        main.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), mg, null));
+        UI.withIcon(main, locked ? R.drawable.ic_lock : pdfOnly ? R.drawable.ic_pdf : R.drawable.ic_play, 16);
+        main.setOnClickListener(open);
+        Motion.press(main);
         right.addView(main, gap(8));
 
         boolean canDl = l.hasVideo && !Access.isDemo();   // no downloads in demo mode
@@ -234,10 +241,10 @@ public class LecturesActivity extends BaseActivity {
                 TextView pdf = UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "PDF",
                         v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); });
                 pdf.setPadding(UI.dp(this, 10), UI.dp(this, 8), UI.dp(this, 10), UI.dp(this, 8));
-                small.addView(pdf, new LinearLayout.LayoutParams(0, -2, 1f));
-            } else {
-                small.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+                pdf.setPadding(UI.dp(this, 16), UI.dp(this, 8), UI.dp(this, 16), UI.dp(this, 8));
+                small.addView(pdf, new LinearLayout.LayoutParams(-2, -2));
             }
+            small.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
             if (canDl) {
                 RingButton dl = new RingButton(this);
                 dl.setOnClickListener(v -> { if (locked) Access.showPremiumRequired(this); else onDlTap(l); });
