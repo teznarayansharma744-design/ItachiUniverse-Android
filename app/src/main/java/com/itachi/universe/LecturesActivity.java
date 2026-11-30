@@ -211,9 +211,12 @@ public class LecturesActivity extends BaseActivity {
         folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
         right.addView(folder, gap(2));
 
+        boolean canDl = l.hasVideo && !Access.isDemo();   // no downloads in demo mode
+        LinearLayout acts = new LinearLayout(this);
+        acts.setGravity(Gravity.CENTER_VERTICAL);
         TextView main = UI.tv(this, pdfOnly ? "Open PDF" : "Play", 14, true, Color.WHITE);
         main.setGravity(Gravity.CENTER);
-        main.setPadding(UI.dp(this, 10), UI.dp(this, 10), UI.dp(this, 10), UI.dp(this, 10));
+        main.setPadding(UI.dp(this, 8), 0, UI.dp(this, 8), 0);
         GradientDrawable mg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 pdfOnly ? new int[]{UI.PINK, 0xFFFF9A59} : new int[]{UI.TEAL, UI.PINK});
         mg.setCornerRadius(UI.dp(this, 15));
@@ -222,31 +225,29 @@ public class LecturesActivity extends BaseActivity {
         UI.withIcon(main, locked ? R.drawable.ic_lock : pdfOnly ? R.drawable.ic_pdf : R.drawable.ic_play, 16);
         main.setOnClickListener(open);
         Motion.press(main);
-        right.addView(main, gap(8));
-
-        boolean canDl = l.hasVideo && !Access.isDemo();   // no downloads in demo mode
-        if ((l.hasVideo && l.hasPdf) || canDl) {
-            LinearLayout small = new LinearLayout(this);
-            small.setGravity(Gravity.CENTER_VERTICAL);
-            if (l.hasVideo && l.hasPdf) {
-                TextView pdf = UI.iconPill(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, "PDF",
-                        v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); });
-                pdf.setPadding(UI.dp(this, 10), UI.dp(this, 8), UI.dp(this, 10), UI.dp(this, 8));
-                pdf.setPadding(UI.dp(this, 16), UI.dp(this, 8), UI.dp(this, 16), UI.dp(this, 8));
-                small.addView(pdf, new LinearLayout.LayoutParams(-2, -2));
-            }
-            small.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-            if (canDl) {
-                RingButton dl = new RingButton(this);
-                dl.setOnClickListener(v -> { if (locked) Access.showPremiumRequired(this); else onDlTap(l); });
-                styleDl(l.id, dl);
-                dlButtons.put(l.id, dl);
-                LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(UI.dp(this, 40), UI.dp(this, 40));
-                dp.leftMargin = UI.dp(this, 8);
-                small.addView(dl, dp);
-            }
-            right.addView(small, gap(6));
+        acts.addView(main, new LinearLayout.LayoutParams(0, UI.dp(this, 40), 1f));
+        if (l.hasVideo && l.hasPdf) {
+            ImageView pdf = new ImageView(this);
+            pdf.setScaleType(ImageView.ScaleType.CENTER);
+            pdf.setImageDrawable(UI.icon(this, locked ? R.drawable.ic_lock : R.drawable.ic_pdf, 18, UI.text(this)));
+            pdf.setBackground(new GlassDrawable(this, UI.dp(this, 15), 0, 1.5f));
+            pdf.setForeground(UI.rippleOver(this, UI.dp(this, 15)));
+            pdf.setOnClickListener(v -> { if (locked) Access.showPremiumRequired(this); else openPdf(l); });
+            Motion.press(pdf);
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(UI.dp(this, 40), UI.dp(this, 40));
+            pp.leftMargin = UI.dp(this, 6);
+            acts.addView(pdf, pp);
         }
+        if (canDl) {
+            RingButton dl = new RingButton(this);
+            dl.setOnClickListener(v -> { if (locked) Access.showPremiumRequired(this); else onDlTap(l); });
+            styleDl(l.id, dl);
+            dlButtons.put(l.id, dl);
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(UI.dp(this, 40), UI.dp(this, 40));
+            dp.leftMargin = UI.dp(this, 6);
+            acts.addView(dl, dp);
+        }
+        right.addView(acts, gap(10));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, -2, 0.6f);
         rp.leftMargin = UI.dp(this, 12);
         row.addView(right, rp);

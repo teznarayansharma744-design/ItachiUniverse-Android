@@ -50,6 +50,10 @@ public final class Thumbs {
                     : BitmapFactory.decodeFile(f.getAbsolutePath());
             if (b == null) { //noinspection ResultOfMethodCallIgnored
                 f.delete(); missing.add(id); return null; }
+            if (b.getWidth() * 3 == b.getHeight() * 4) {   // 4:3 image with black bars above and below: keep the 16:9 middle
+                int h = b.getHeight() * 3 / 4;
+                b = Bitmap.createBitmap(b, 0, (b.getHeight() - h) / 2, b.getWidth(), h);
+            }
             mem.put(id, b);
             return b;
         }, new Api.Callback<Bitmap>() {
