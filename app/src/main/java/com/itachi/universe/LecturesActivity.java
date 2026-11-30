@@ -99,7 +99,12 @@ public class LecturesActivity extends BaseActivity {
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, UI.matchWrap());
 
-        setScreen(scroll(col));
+        SwipeFrame sw = new SwipeFrame(this, dir -> {
+            int to = filter + dir;
+            if (to >= ALL && to <= PDF) { filter = to; render(); }
+        });
+        sw.addView(scroll(col), new FrameLayout.LayoutParams(-1, -1));
+        setScreen(sw);
         render();
     }
 

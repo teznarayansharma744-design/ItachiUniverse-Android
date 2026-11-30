@@ -28,7 +28,10 @@ public class HomeActivity extends BaseActivity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         FrameLayout root = new FrameLayout(this);
-        FrameLayout content = new FrameLayout(this);
+        FrameLayout content = new SwipeFrame(this, dir -> {
+            int n = tabs.length, to = nav.getSelected() + dir;
+            if (to >= 0 && to < n) select(to);
+        });
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
         final boolean admin = Api.hasAdminSession();   // owners get an extra Admin tab

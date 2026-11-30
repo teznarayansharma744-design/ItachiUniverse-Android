@@ -198,7 +198,7 @@ public class PlayerActivity extends BaseActivity {
         tabBar.setPadding(UI.dp(this, 16), UI.dp(this, 12), UI.dp(this, 16), UI.dp(this, 8));
         drawerBody.addView(tabBar, UI.matchWrap());
 
-        content = new FrameLayout(this);
+        content = new SwipeFrame(this, this::swipeTab);
         listScroll = new ScrollView(this);
         listScroll.setVerticalScrollBarEnabled(false);
         listCol = new LinearLayout(this);
@@ -253,13 +253,25 @@ public class PlayerActivity extends BaseActivity {
                     : id == T_MARK ? "Bookmarks" + (Bookmarks.count(this, lectureId) > 0 ? " " + Bookmarks.count(this, lectureId) : "")
                     : "PDF";
         }
-        PillTabs pt = new PillTabs(this, ic, names, k -> { tab = tabIds.get(k); showTab(); });
+        pt = new PillTabs(this, ic, names, k -> { tab = tabIds.get(k); showTab(); });
         pt.select(tabIds.indexOf(tab), false);
         tabBar.addView(pt, new LinearLayout.LayoutParams(-1, -2));
         showTab();
     }
 
+    private PillTabs pt;
+
+    private void swipeTab(int dir) {
+        if (pt == null || tab == T_PDF) return;   // the PDF page uses sideways drags itself
+        int to = tabIds.indexOf(tab) + dir;
+        if (to < 0 || to >= tabIds.size()) return;
+        tab = tabIds.get(to);
+        pt.select(to, true);
+        showTab();
+    }
+
     private void showTab() {
+        if (content instanceof SwipeFrame) ((SwipeFrame) content).enabled = tab != T_PDF;
         View shown = tab == T_LECT ? listScroll : tab == T_MARK ? markScroll : pdfPanel;
         listScroll.setVisibility(tab == T_LECT ? View.VISIBLE : View.GONE);
         markScroll.setVisibility(tab == T_MARK ? View.VISIBLE : View.GONE);
@@ -665,8 +677,22 @@ public class PlayerActivity extends BaseActivity {
         yt = new YouTubePlayerView(this);
         yt.setBackgroundColor(Color.BLACK);
         videoHolder.addView(yt, new FrameLayout.LayoutParams(-1, -1));
+        // Plain black cover while the video loads, so YouTube's own logo / play button is never seen.
+        final FrameLayout cover = new FrameLayout(this);
+        cover.setBackgroundColor(Color.BLACK);
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        spin.setIndeterminate(true);
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(UI.TEAL));
+        cover.addView(spin, new FrameLayout.LayoutParams(UI.dp(this, 36), UI.dp(this, 36), Gravity.CENTER));
+        videoHolder.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        final Runnable dropCover = () -> {
+            if (cover.getParent() == null) return;
+            cover.animate().alpha(0f).setDuration(250).withEndAction(() -> videoHolder.removeView(cover)).start();
+        };
+        cover.postDelayed(dropCover, 15000);   // never leave it up if the player is slow to report
         yt.addListener(new YouTubePlayerListener() {
             @Override public void onPlaying(String videoId) {
+                cover.postDelayed(dropCover, 700);
                 if (resumed || yt == null) return;
                 resumed = true;
                 float from = Progress.resume(PlayerActivity.this, lectureId);
