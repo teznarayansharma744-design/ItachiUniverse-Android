@@ -197,7 +197,7 @@ public class AdminContentActivity extends BaseActivity {
         more.setLayoutParams(UI.lp(UI.dp(this, 44), UI.dp(this, 40)));
         more.setOnClickListener(v -> {
             final boolean sub = !lecture;
-            GlassDialog.menu(this, more, null, new String[]{sub ? "Rename" : "Edit", "Delete"}, i -> {
+            GlassDialog.menu(this, more, null, new String[]{"Edit", "Delete"}, i -> {
                 if (i == 1) onDelete(m, lecture);
                 else if (sub) onRename(m);
                 else showLectureDialog(m);
@@ -221,17 +221,27 @@ public class AdminContentActivity extends BaseActivity {
         });
     }
 
-    private void askName(String title, String initial, java.util.function.Consumer<String> cb) {
+    private static final String THUMB_HINT = "Thumbnail link (optional, blank = none)";
+
+    private void askName(String title, String initial, String initialThumb, java.util.function.BiConsumer<String, String> cb) {
         EditText e = UI.input(this, "Name");
         e.setText(initial);
+        EditText th = UI.input(this, THUMB_HINT);
+        th.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        th.setText(initialThumb);
         LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(UI.dp(this, 20), UI.dp(this, 8), UI.dp(this, 20), 0);
         wrap.addView(e, UI.matchWrap());
+        wrap.addView(UI.space(this, 10));
+        wrap.addView(th, UI.matchWrap());
+        wrap.addView(UI.space(this, 6));
+        wrap.addView(UI.tv(this, "Image link, Google Drive link (shared with anyone) or a public Telegram post link.", 11, false, UI.dim(this)));
         new GlassDialog.Builder(this).setTitle(title).setView(wrap)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (d, w) -> {
                     String v = e.getText().toString().trim();
-                    if (!v.isEmpty()) cb.accept(v);
+                    if (!v.isEmpty()) cb.accept(v, th.getText().toString().trim());
                 }).show();
     }
 
@@ -248,14 +258,14 @@ public class AdminContentActivity extends BaseActivity {
     }
 
     private void addFolder(int lvl) {
-        askName("New " + WORDS[lvl], "", name ->
-                change(() -> { Api.addItem(KINDS[lvl], name, lvl == 0 ? null : path.get(lvl - 1)); return null; }, "Added."));
+        askName("New " + WORDS[lvl], "", "", (name, thumb) ->
+                change(() -> { Api.addItem(KINDS[lvl], name, lvl == 0 ? null : path.get(lvl - 1), thumb); return null; }, "Added."));
     }
 
     private void onRename(JsonObject m) {
         int lvl = level();
-        askName("Rename " + WORDS[lvl], titleOf(m), name ->
-                change(() -> { Api.renameItem(KINDS[lvl], Models.num(m, "id"), name); return null; }, "Renamed."));
+        askName("Edit " + WORDS[lvl], titleOf(m), Models.str(m, "thumb_url"), (name, thumb) ->
+                change(() -> { Api.renameItem(KINDS[lvl], Models.num(m, "id"), name, thumb); return null; }, "Saved."));
     }
 
     private void onDelete(JsonObject m, boolean lecture) {
@@ -278,6 +288,8 @@ public class AdminContentActivity extends BaseActivity {
         EditText pdf = UI.input(this, "PDF link (optional)");
         video.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         pdf.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText thumb = UI.input(this, THUMB_HINT);
+        thumb.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         Switch free = new Switch(this);
         free.setText("Free in Demo Mode");
         free.setTextColor(UI.text(this));
@@ -287,9 +299,10 @@ public class AdminContentActivity extends BaseActivity {
             title.setText(Models.str(lecture, "title"));
             video.setText(Models.str(lecture, "video_url"));
             pdf.setText(Models.str(lecture, "pdf_url"));
+            thumb.setText(Models.str(lecture, "thumb_url"));
             free.setChecked(Models.bool(lecture, "free"));
         }
-        for (View v : new View[]{title, video, pdf}) {
+        for (View v : new View[]{title, video, pdf, thumb}) {
             box.addView(v, UI.matchWrap());
             box.addView(UI.space(this, 10));
         }
@@ -305,7 +318,7 @@ public class AdminContentActivity extends BaseActivity {
                     if (t.isEmpty()) { toast("Enter a title."); return; }
                     change(() -> {
                         Api.saveLecture(id, folderKind, folderId, t, video.getText().toString().trim(),
-                                pdf.getText().toString().trim(), free.isChecked());
+                                pdf.getText().toString().trim(), free.isChecked(), thumb.getText().toString().trim());
                         return null;
                     }, "Saved.");
                 }).show();

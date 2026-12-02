@@ -18,10 +18,13 @@ public final class Models {
         public String title;
         public boolean hasVideo, hasPdf, free;
         public int duration;   // seconds, 0 = not known yet
+        public String thumbV = "";   // changes when the admin sets another thumbnail link; empty = none
     }
 
     public static class UnitItem {
         public String name;
+        public int id;
+        public String thumbV = "";
         public List<Lecture> lectures = new ArrayList<>();
 
         public int videos() { int n = 0; for (Lecture l : lectures) if (l.hasVideo) n++; return n; }
@@ -31,6 +34,8 @@ public final class Models {
 
     public static class Subject {
         public String name;
+        public int id;
+        public String thumbV = "";
         public int tint;
         public List<UnitItem> units = new ArrayList<>();
         /** Lectures added straight into the subject, outside any unit. */
@@ -41,6 +46,8 @@ public final class Models {
 
     public static class Batch {
         public String name;
+        public int id;
+        public String thumbV = "";
         public int tint;
         public List<Subject> subjects = new ArrayList<>();
         /** Lectures added straight into the batch, outside any subject. */
@@ -129,6 +136,7 @@ public final class Models {
             lec.hasPdf = bool(l, "has_pdf");
             lec.free = bool(l, "free");
             lec.duration = num(l, "duration");
+            lec.thumbV = str(l, "thumb_v");
             into.lectures.add(lec);
         }
     }
@@ -139,6 +147,8 @@ public final class Models {
             JsonObject b = json.get(bi).getAsJsonObject();
             Batch batch = new Batch();
             batch.name = str(b, "name");
+            batch.id = num(b, "id");
+            batch.thumbV = str(b, "thumb_v");
             batch.tint = TINTS[bi % 4];
             batch.direct.name = "Lectures";
             readLectures(b, batch.direct);
@@ -147,6 +157,8 @@ public final class Models {
                 JsonObject s = subjects.get(si).getAsJsonObject();
                 Subject subject = new Subject();
                 subject.name = str(s, "name");
+                subject.id = num(s, "id");
+                subject.thumbV = str(s, "thumb_v");
                 subject.tint = TINTS[si % 4];
                 subject.direct.name = "Lectures";
                 readLectures(s, subject.direct);
@@ -154,6 +166,8 @@ public final class Models {
                     JsonObject u = ue.getAsJsonObject();
                     UnitItem unit = new UnitItem();
                     unit.name = str(u, "name");
+                    unit.id = num(u, "id");
+                    unit.thumbV = str(u, "thumb_v");
                     readLectures(u, unit);
                     subject.units.add(unit);
                 }

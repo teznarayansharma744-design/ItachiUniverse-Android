@@ -276,16 +276,18 @@ public final class Api {
     }
 
     /** kind: batches | subjects | units. parentId is the batch/subject it goes into (null for batches). */
-    public static void addItem(String kind, String name, Integer parentId) throws ApiException {
+    public static void addItem(String kind, String name, Integer parentId, String thumb) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
+        body.addProperty("thumb_url", thumb);
         body.addProperty("parent_id", parentId);
         call("POST", "/admin/" + kind, body);
     }
 
-    public static void renameItem(String kind, int id, String name) throws ApiException {
+    public static void renameItem(String kind, int id, String name, String thumb) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("name", name);
+        body.addProperty("thumb_url", thumb);
         call("PATCH", "/admin/" + kind + "/" + id, body);
     }
 
@@ -295,13 +297,14 @@ public final class Api {
     }
 
     /** folderKind is "unit", "subject" or "batch": where a NEW lecture goes (ignored when editing). */
-    public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free)
+    public static void saveLecture(Integer id, String folderKind, Integer folderId, String title, String video, String pdf, boolean free, String thumb)
             throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("title", title);
         body.addProperty("video_url", video);
         body.addProperty("pdf_url", pdf);
         body.addProperty("free", free);
+        body.addProperty("thumb_url", thumb);
         if (id == null && folderKind != null) body.addProperty(folderKind + "_id", folderId);
         if (id == null) call("POST", "/admin/lectures", body);
         else call("PUT", "/admin/lectures/" + id, body);

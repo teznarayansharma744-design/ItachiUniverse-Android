@@ -195,7 +195,9 @@ public class HomeActivity extends BaseActivity {
         });
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(UI.iconTile(this, index % 2 == 0 ? R.drawable.ic_book : R.drawable.ic_bolt, batch.tint, 48));
+        View tile = UI.iconTile(this, index % 2 == 0 ? R.drawable.ic_book : R.drawable.ic_bolt, batch.tint, 48);
+        if (!batch.thumbV.isEmpty()) tile = Thumbs.folderTile(this, tile, "batch", batch.id, batch.thumbV, 72, 54);
+        card.addView(tile);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(UI.tv(this, batch.name, 16, true, UI.text(this)));

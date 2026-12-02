@@ -18,18 +18,25 @@ public class UnitsActivity extends BaseActivity {
         LinearLayout col = column();
         col.addView(UI.backHeader(this, batch.name, subject.name));
         col.addView(UI.space(this, 20));
-        if (!subject.direct.lectures.isEmpty()) {
-            col.addView(SubjectsActivity.directCard(this, subject.direct, v -> {
-                Intent i = new Intent(this, LecturesActivity.class);
-                i.putExtra("b", bi).putExtra("s", si).putExtra("u", -1);
-                startActivity(i);
-            }));
-        }
         for (int i = 0; i < subject.units.size(); i++) {
             col.addView(unitCard(bi, si, i, subject.units.get(i)));
         }
+        // lectures and PDFs added straight into the subject show right here, next to the units
+        if (!subject.direct.lectures.isEmpty()) {
+            if (!subject.units.isEmpty()) {
+                col.addView(UI.space(this, 6));
+                col.addView(UI.tv(this, "Lectures", 17, true, UI.text(this)));
+                col.addView(UI.space(this, 12));
+            }
+            cards = new LectureCards(this, subject, subject.direct, null);
+            for (Models.Lecture l : subject.direct.lectures) col.addView(cards.lectureCard(l));
+        }
         setScreen(scroll(col));
     }
+
+    private LectureCards cards;
+    @Override protected void onStart() { super.onStart(); if (cards != null) cards.start(); }
+    @Override protected void onStop() { super.onStop(); if (cards != null) cards.stop(); }
 
     private LinearLayout unitCard(int bi, int si, int ui, Models.UnitItem unit) {
         LinearLayout card = UI.card(this, 22, 16, null, v -> {
@@ -45,7 +52,11 @@ public class UnitsActivity extends BaseActivity {
         TextView num = UI.tv(this, String.valueOf(ui + 1), 14, true, UI.text(this));
         num.setGravity(Gravity.CENTER);
         num.setBackground(UI.box(UI.dark(this) ? 0x24FFFFFF : 0x24000000, UI.dp(this, 12), 0, 0));
-        card.addView(num, UI.lp(UI.dp(this, 36), UI.dp(this, 36)));
+        if (!unit.thumbV.isEmpty()) {
+            card.addView(Thumbs.folderTile(this, num, "unit", unit.id, unit.thumbV, 56, 42));
+        } else {
+            card.addView(num, UI.lp(UI.dp(this, 36), UI.dp(this, 36)));
+        }
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);

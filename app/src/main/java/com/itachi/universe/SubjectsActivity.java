@@ -19,13 +19,6 @@ public class SubjectsActivity extends BaseActivity {
         LinearLayout col = column();
         col.addView(UI.backHeader(this, "Batch", batch.name));
         col.addView(UI.space(this, 20));
-        if (!batch.direct.lectures.isEmpty()) {
-            col.addView(directCard(batch.direct, v -> {
-                Intent i = new Intent(this, LecturesActivity.class);
-                i.putExtra("b", bi).putExtra("s", -1).putExtra("u", -1);
-                startActivity(i);
-            }));
-        }
         if (!batch.subjects.isEmpty()) {
             col.addView(UI.tv(this, "Subjects", 17, true, UI.text(this)));
             col.addView(UI.space(this, 12));
@@ -44,8 +37,23 @@ public class SubjectsActivity extends BaseActivity {
             }
             col.addView(row, UI.matchWrap());
         }
+        // lectures and PDFs added straight into the batch show right here, next to the subjects
+        if (!batch.direct.lectures.isEmpty()) {
+            if (!batch.subjects.isEmpty()) {
+                col.addView(UI.tv(this, "Lectures", 17, true, UI.text(this)));
+                col.addView(UI.space(this, 12));
+            }
+            Models.Subject holder = new Models.Subject();
+            holder.name = batch.name;
+            cards = new LectureCards(this, holder, batch.direct, batch.direct);
+            for (Models.Lecture l : batch.direct.lectures) col.addView(cards.lectureCard(l));
+        }
         setScreen(scroll(col));
     }
+
+    private LectureCards cards;
+    @Override protected void onStart() { super.onStart(); if (cards != null) cards.start(); }
+    @Override protected void onStop() { super.onStop(); if (cards != null) cards.stop(); }
 
     /** "Lectures" card for videos/notes placed directly in this folder. */
     static View directCard(android.content.Context c, Models.UnitItem direct, View.OnClickListener open) {
@@ -76,7 +84,9 @@ public class SubjectsActivity extends BaseActivity {
             i.putExtra("s", si);
             startActivity(i);
         });
-        card.addView(UI.iconTile(this, SUBJECT_ICONS[si % 4], s.tint, 44));
+        View tile = UI.iconTile(this, SUBJECT_ICONS[si % 4], s.tint, 44);
+        if (!s.thumbV.isEmpty()) tile = Thumbs.folderTile(this, tile, "subject", s.id, s.thumbV, -1, 72);
+        card.addView(tile);
         View spacer = new View(this);
         card.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
         card.addView(UI.tv(this, s.name, 17, true, UI.text(this)));
