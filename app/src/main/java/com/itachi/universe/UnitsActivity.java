@@ -46,34 +46,37 @@ public class UnitsActivity extends BaseActivity {
             i.putExtra("u", ui);
             startActivity(i);
         });
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        if (!unit.thumbV.isEmpty()) {   // big picture on top
+            android.view.View banner = Thumbs.folderTile(this, new android.view.View(this), "unit", unit.id, unit.thumbV, -1, 170);
+            LinearLayout.LayoutParams bp = (LinearLayout.LayoutParams) banner.getLayoutParams();
+            bp.bottomMargin = UI.dp(this, 12);
+            card.addView(banner, bp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView num = UI.tv(this, String.valueOf(ui + 1), 14, true, UI.text(this));
         num.setGravity(Gravity.CENTER);
         num.setBackground(UI.box(UI.dark(this) ? 0x24FFFFFF : 0x24000000, UI.dp(this, 12), 0, 0));
-        if (!unit.thumbV.isEmpty()) {
-            card.addView(Thumbs.folderTile(this, num, "unit", unit.id, unit.thumbV, 56, 42));
-        } else {
-            card.addView(num, UI.lp(UI.dp(this, 36), UI.dp(this, 36)));
-        }
+        if (unit.thumbV.isEmpty()) row.addView(num, UI.lp(UI.dp(this, 36), UI.dp(this, 36)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(UI.tv(this, unit.name, 16, true, UI.text(this)));
         col.addView(UI.tv(this, unit.videos() + " videos / " + unit.pdfs() + " PDFs", 12, false, UI.dim(this)));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-        cp.leftMargin = UI.dp(this, 14);
-        card.addView(col, cp);
+        if (unit.thumbV.isEmpty()) cp.leftMargin = UI.dp(this, 14);
+        row.addView(col, cp);
 
         if (Access.isDemo() && unit.freeCount() > 0) {
-            card.addView(UI.tv(this, unit.freeCount() + " FREE", 11, true, UI.TEAL));
+            row.addView(UI.tv(this, unit.freeCount() + " FREE", 11, true, UI.TEAL));
         } else if (Access.isDemo()) {
-            card.addView(UI.iconView(this, R.drawable.ic_lock, 16, UI.dim(this)));
+            row.addView(UI.iconView(this, R.drawable.ic_lock, 16, UI.dim(this)));
         }
         android.widget.ImageView arrow = UI.iconView(this, R.drawable.ic_chevron, 20, UI.dim(this));
         arrow.setPadding(UI.dp(this, 6), 0, 0, 0);
-        card.addView(arrow);
+        row.addView(arrow);
+        card.addView(row, UI.matchWrap());
 
         LinearLayout.LayoutParams lp = UI.matchWrap();
         lp.bottomMargin = UI.dp(this, 12);

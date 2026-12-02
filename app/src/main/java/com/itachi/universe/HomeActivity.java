@@ -188,24 +188,30 @@ public class HomeActivity extends BaseActivity {
 
     private View batchTile(int index) {
         Models.Batch batch = Catalog.batches.get(index);
-        LinearLayout card = UI.card(this, 22, 16, null, v -> {
+        LinearLayout card = UI.card(this, 22, 14, null, v -> {
             Intent i = new Intent(this, SubjectsActivity.class);
             i.putExtra("b", index);
             startActivity(i);
         });
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        View tile = UI.iconTile(this, index % 2 == 0 ? R.drawable.ic_book : R.drawable.ic_bolt, batch.tint, 48);
-        if (!batch.thumbV.isEmpty()) tile = Thumbs.folderTile(this, tile, "batch", batch.id, batch.thumbV, 72, 54);
-        card.addView(tile);
+        boolean pic = !batch.thumbV.isEmpty();
+        if (pic) {   // big picture on top
+            View banner = Thumbs.folderTile(this, new View(this), "batch", batch.id, batch.thumbV, -1, 170);
+            LinearLayout.LayoutParams bp = (LinearLayout.LayoutParams) banner.getLayoutParams();
+            bp.bottomMargin = UI.dp(this, 12);
+            card.addView(banner, bp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (!pic) row.addView(UI.iconTile(this, index % 2 == 0 ? R.drawable.ic_book : R.drawable.ic_bolt, batch.tint, 48));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(UI.tv(this, batch.name, 16, true, UI.text(this)));
         col.addView(UI.tv(this, batch.subjects.size() + " subjects / " + batch.lectures() + " lectures", 12, false, UI.dim(this)));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-        cp.leftMargin = UI.dp(this, 14);
-        card.addView(col, cp);
-        card.addView(UI.iconView(this, R.drawable.ic_chevron, 20, UI.dim(this)));
+        if (!pic) cp.leftMargin = UI.dp(this, 14);
+        row.addView(col, cp);
+        row.addView(UI.iconView(this, R.drawable.ic_chevron, 20, UI.dim(this)));
+        card.addView(row, UI.matchWrap());
         LinearLayout.LayoutParams lp = UI.matchWrap();
         lp.bottomMargin = UI.dp(this, 12);
         card.setLayoutParams(lp);

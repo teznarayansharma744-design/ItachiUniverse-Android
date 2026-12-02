@@ -24,18 +24,10 @@ public class SubjectsActivity extends BaseActivity {
             col.addView(UI.space(this, 12));
         }
 
-        // two cards per row
-        for (int i = 0; i < batch.subjects.size(); i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int k = 0; k < 2; k++) {
-                int idx = i + k;
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UI.dp(this, 150), 1f);
-                lp.setMargins(k == 0 ? 0 : UI.dp(this, 7), 0, k == 0 ? UI.dp(this, 7) : 0, UI.dp(this, 14));
-                if (idx < batch.subjects.size()) row.addView(subjectCard(bi, idx, batch.subjects.get(idx)), lp);
-                else row.addView(new View(this), lp);
-            }
-            col.addView(row, UI.matchWrap());
+        for (int i = 0; i < batch.subjects.size(); i++) {
+            LinearLayout.LayoutParams lp = UI.matchWrap();
+            lp.bottomMargin = UI.dp(this, 14);
+            col.addView(subjectCard(bi, i, batch.subjects.get(i)), lp);
         }
         // lectures and PDFs added straight into the batch show right here, next to the subjects
         if (!batch.direct.lectures.isEmpty()) {
@@ -78,19 +70,30 @@ public class SubjectsActivity extends BaseActivity {
     private View directCard(Models.UnitItem d, View.OnClickListener open) { return directCard(this, d, open); }
 
     private View subjectCard(int bi, int si, Models.Subject s) {
-        LinearLayout card = UI.card(this, 24, 16, new int[]{(s.tint & 0x00FFFFFF) | 0x64000000, UI.fill(this)}, v -> {
+        LinearLayout card = UI.card(this, 24, 14, new int[]{(s.tint & 0x00FFFFFF) | 0x64000000, UI.fill(this)}, v -> {
             Intent i = new Intent(this, UnitsActivity.class);
             i.putExtra("b", bi);
             i.putExtra("s", si);
             startActivity(i);
         });
-        View tile = UI.iconTile(this, SUBJECT_ICONS[si % 4], s.tint, 44);
-        if (!s.thumbV.isEmpty()) tile = Thumbs.folderTile(this, tile, "subject", s.id, s.thumbV, -1, 72);
-        card.addView(tile);
-        View spacer = new View(this);
-        card.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
-        card.addView(UI.tv(this, s.name, 17, true, UI.text(this)));
-        card.addView(UI.tv(this, s.units.size() + " units / " + s.lectures() + " lectures", 12, false, UI.dim(this)));
+        if (!s.thumbV.isEmpty()) {   // big picture on top
+            View banner = Thumbs.folderTile(this, new View(this), "subject", s.id, s.thumbV, -1, 170);
+            LinearLayout.LayoutParams bp = (LinearLayout.LayoutParams) banner.getLayoutParams();
+            bp.bottomMargin = UI.dp(this, 12);
+            card.addView(banner, bp);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (s.thumbV.isEmpty()) row.addView(UI.iconTile(this, SUBJECT_ICONS[si % 4], s.tint, 48));
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.addView(UI.tv(this, s.name, 17, true, UI.text(this)));
+        text.addView(UI.tv(this, s.units.size() + " units / " + s.lectures() + " lectures", 12, false, UI.dim(this)));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (s.thumbV.isEmpty()) tp.leftMargin = UI.dp(this, 14);
+        row.addView(text, tp);
+        row.addView(UI.iconView(this, R.drawable.ic_chevron, 20, UI.dim(this)));
+        card.addView(row, UI.matchWrap());
         return card;
     }
 }
