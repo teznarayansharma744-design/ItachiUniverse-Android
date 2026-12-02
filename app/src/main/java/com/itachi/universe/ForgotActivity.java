@@ -23,14 +23,14 @@ public class ForgotActivity extends BaseActivity {
         col.addView(UI.space(this, 32));
         col.addView(UI.tv(this, "Reset your password", 30, true, text));
         col.addView(UI.space(this, 8));
-        col.addView(UI.tv(this, "We will send a 6 digit code to the email or phone number you saved.", 15, false, dim));
+        col.addView(UI.tv(this, "We will send a 6 digit code to the email or Telegram number you saved.", 15, false, dim));
         col.addView(UI.space(this, 20));
 
         stepPick = new LinearLayout(this);
         stepPick.setOrientation(LinearLayout.VERTICAL);
         stepPick.addView(choice("OTP on email", "Get the code in your inbox", v -> send("email")), UI.matchWrap());
         stepPick.addView(UI.space(this, 12));
-        stepPick.addView(choice("OTP on WhatsApp", "Get the code as a WhatsApp message", v -> send("whatsapp")), UI.matchWrap());
+        stepPick.addView(choice("OTP on Telegram", "Open our Telegram bot and get the code there", v -> send("telegram")), UI.matchWrap());
         col.addView(stepPick, UI.matchWrap());
 
         stepCode = new LinearLayout(this);
@@ -77,10 +77,18 @@ public class ForgotActivity extends BaseActivity {
         if (busy) return;
         busy = true;
         final String device = DeviceId.get(this);
-        run(() -> Api.forgotSend(device, channel), new Api.Callback<String>() {
-            @Override public void onSuccess(String to) {
+        run(() -> Api.forgotSend(device, channel), new Api.Callback<com.google.gson.JsonObject>() {
+            @Override public void onSuccess(com.google.gson.JsonObject r) {
                 busy = false;
-                sentInfo.setText("Code sent to " + to);
+                String to = r.get("sent_to").getAsString();
+                if (r.has("link")) {
+                    sentInfo.setText("Open Telegram, tap Start, share your phone number, then enter the code the bot sends.");
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(r.get("link").getAsString())));
+                    } catch (Exception e) { toast("Could not open Telegram."); }
+                } else {
+                    sentInfo.setText("Code sent to " + to);
+                }
                 stepPick.setVisibility(android.view.View.GONE);
                 stepCode.setVisibility(android.view.View.VISIBLE);
             }

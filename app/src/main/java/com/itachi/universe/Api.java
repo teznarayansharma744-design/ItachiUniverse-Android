@@ -126,11 +126,11 @@ public final class Api {
     }
 
     /** Sends a reset code. channel = "email" or "whatsapp". Returns the masked place it went to. */
-    public static String forgotSend(String deviceId, String channel) throws ApiException {
+    public static JsonObject forgotSend(String deviceId, String channel) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("device_id", deviceId);
         body.addProperty("channel", channel);
-        return call("POST", "/forgot/send", body).getAsJsonObject().get("sent_to").getAsString();
+        return call("POST", "/forgot/send", body).getAsJsonObject();
     }
 
     /** Checks the code, sets the new password and logs in. */
