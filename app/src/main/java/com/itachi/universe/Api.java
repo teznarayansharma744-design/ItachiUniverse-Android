@@ -114,13 +114,35 @@ public final class Api {
         return m;
     }
 
-    public static void activate(String key, String deviceId) throws ApiException { activate(key, deviceId, null); }
 
-    public static void setPassword(String current, String newPassword) throws ApiException {
+    /** Saves phone, email and password (the current password is needed only when one already exists). */
+    public static void setAccount(String current, String newPassword, String phone, String email) throws ApiException {
         JsonObject body = new JsonObject();
         if (current != null && !current.isEmpty()) body.addProperty("current", current);
         body.addProperty("new", newPassword);
+        body.addProperty("phone", phone);
+        body.addProperty("email", email);
         call("POST", "/password", body);
+    }
+
+    /** Sends a reset code. channel = "email" or "whatsapp". Returns the masked place it went to. */
+    public static String forgotSend(String deviceId, String channel) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("channel", channel);
+        return call("POST", "/forgot/send", body).getAsJsonObject().get("sent_to").getAsString();
+    }
+
+    /** Checks the code, sets the new password and logs in. */
+    public static void forgotReset(String deviceId, String code, String newPassword) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("code", code);
+        body.addProperty("new", newPassword);
+        JsonObject data = call("POST", "/forgot/reset", body).getAsJsonObject();
+        premiumToken = data.get("token").getAsString();
+        prefs.edit().putString("premium_token", premiumToken)
+                .putString("premium_key", data.get("key").getAsString()).putString("premium_device", deviceId).apply();
     }
 
     /** Logs in with the password the student created when activating. Only works on the key's own device. */
@@ -134,12 +156,15 @@ public final class Api {
                 .putString("premium_key", data.get("key").getAsString()).putString("premium_device", deviceId).apply();
     }
 
-    public static void activate(String key, String deviceId, String password) throws ApiException {
+    /** Whether the key just activated already has a login password (then the account step is skipped). */
+    public static boolean hasPassword;
+
+    public static void activate(String key, String deviceId) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("key", key);
         body.addProperty("device_id", deviceId);
-        if (password != null && !password.isEmpty()) body.addProperty("password", password);
         JsonObject data = call("POST", "/activate", body).getAsJsonObject();
+        hasPassword = data.has("has_password") && data.get("has_password").getAsBoolean();
         premiumToken = data.get("token").getAsString();
         // Remembered so an expired login token can be renewed quietly instead of logging the student out.
         prefs.edit().putString("premium_token", premiumToken)

@@ -36,6 +36,7 @@ public class LoginActivity extends BaseActivity {
         login = UI.gradientButton(this, "Log in", v -> go());
         col.addView(login);
         col.addView(UI.space(this, 12));
+        col.addView(UI.textButton(this, "Forgot password?", v -> startActivity(new Intent(this, ForgotActivity.class))));
         col.addView(UI.textButton(this, "Use my premium key instead", v -> {
             startActivity(new Intent(this, KeyActivity.class));
             finish();

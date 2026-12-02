@@ -354,9 +354,9 @@ public class HomeActivity extends BaseActivity {
         col.addView(UI.space(this, 12));
 
         if (!Access.isDemo()) {   // students only: create or change the login password
-            LinearLayout pw = UI.card(this, 22, 18, null, v -> startActivity(new Intent(this, PasswordActivity.class)));
-            pw.addView(UI.tv(this, "Password", 16, true, text));
-            pw.addView(UI.tv(this, "Create or change your login password", 13, false, dim));
+            LinearLayout pw = UI.card(this, 22, 18, null, v -> startActivity(new Intent(this, AccountActivity.class)));
+            pw.addView(UI.tv(this, "Account & password", 16, true, text));
+            pw.addView(UI.tv(this, "Phone, email and login password", 13, false, dim));
             col.addView(pw, UI.matchWrap());
             col.addView(UI.space(this, 12));
         }

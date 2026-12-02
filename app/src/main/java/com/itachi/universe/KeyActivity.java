@@ -9,7 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class KeyActivity extends BaseActivity {
-    private EditText keyInput, passInput, pass2Input;
+    private EditText keyInput;
     private TextView activate;
     private boolean busy = false;
     private String deviceId;
@@ -53,25 +53,6 @@ public class KeyActivity extends BaseActivity {
         col.addView(card, UI.matchWrap());
         col.addView(UI.space(this, 16));
 
-        LinearLayout pw = UI.card(this, 28, 20, null, null);
-        pw.addView(UI.tv(this, "New password", 13, false, dim));
-        pw.addView(UI.space(this, 8));
-        passInput = UI.input(this, "Create your own password (min 6 characters)");
-        passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        pw.addView(passInput, UI.matchWrap());
-        pw.addView(UI.space(this, 16));
-        pw.addView(UI.tv(this, "Confirm password", 13, false, dim));
-        pw.addView(UI.space(this, 8));
-        pass2Input = UI.input(this, "Type it again");
-        pass2Input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        pw.addView(pass2Input, UI.matchWrap());
-        pw.addView(UI.space(this, 8));
-        pw.addView(UI.tv(this, "Optional, but with it you can log in again after reinstalling the app, without the key.", 12, false, dim));
-        col.addView(pw, UI.matchWrap());
-        col.addView(UI.space(this, 16));
-
-        activate = UI.gradientButton(this, "Activate Premium", v -> activate());
-        col.addView(activate);
         col.addView(UI.textButton(this, "Already created a password? Log in", v -> startActivity(new Intent(this, LoginActivity.class))));
         col.addView(UI.space(this, 16));
 
@@ -94,16 +75,11 @@ public class KeyActivity extends BaseActivity {
             toast("Please enter your premium key.");
             return;
         }
-        String pass = passInput.getText().toString(), pass2 = pass2Input.getText().toString();
-        if (!pass.isEmpty() || !pass2.isEmpty()) {
-            if (pass.length() < 6) { toast("Password must be at least 6 characters."); return; }
-            if (!pass.equals(pass2)) { toast("The two passwords do not match."); return; }
-        }
         busy = true;
         activate.setText("Activating...");
         run(() -> {
             try {
-                Api.activate(key, deviceId, pass.isEmpty() ? null : pass);
+                Api.activate(key, deviceId);
                 return false;
             } catch (Api.ApiException e) {
                 // Not a student key: the owner can type the admin code here instead. The server checks it,
@@ -124,7 +100,9 @@ public class KeyActivity extends BaseActivity {
                     return;
                 }
                 Access.premium = true;
-                Intent i = new Intent(KeyActivity.this, HomeActivity.class);
+                // next step: create the account (phone, email, password) used to log in again later
+                Intent i = new Intent(KeyActivity.this, Api.hasPassword ? HomeActivity.class : AccountActivity.class);
+                i.putExtra("setup", true);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                 startActivity(i);
                 finish();
