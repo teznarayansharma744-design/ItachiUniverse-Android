@@ -137,7 +137,8 @@ public class HomeActivity extends BaseActivity {
             banner.addView(UI.space(this, 4));
             banner.addView(UI.tv(this, "Only free lectures are unlocked. Tap to enter your premium key.", 13, false, dim));
             col.addView(banner, UI.matchWrap());
-            col.addView(UI.space(this, 24));
+            col.addView(UI.textButton(this, "Log in with your password", v -> startActivity(new Intent(this, LoginActivity.class))));
+            col.addView(UI.space(this, 16));
         }
 
         col.addView(UI.tv(this, "Your batches", 17, true, text));

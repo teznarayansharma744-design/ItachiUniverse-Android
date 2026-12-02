@@ -9,7 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class KeyActivity extends BaseActivity {
-    private EditText keyInput;
+    private EditText keyInput, passInput, pass2Input;
     private TextView activate;
     private boolean busy = false;
     private String deviceId;
@@ -51,11 +51,29 @@ public class KeyActivity extends BaseActivity {
         idRow.addView(UI.textButton(this, "Copy", v -> copyToClipboard(deviceId, "Device ID copied.")));
         card.addView(idRow, UI.matchWrap());
         col.addView(card, UI.matchWrap());
-        col.addView(UI.space(this, 20));
+        col.addView(UI.space(this, 16));
+
+        LinearLayout pw = UI.card(this, 28, 20, null, null);
+        pw.addView(UI.tv(this, "New password", 13, false, dim));
+        pw.addView(UI.space(this, 8));
+        passInput = UI.input(this, "Create your own password (min 6 characters)");
+        passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.addView(passInput, UI.matchWrap());
+        pw.addView(UI.space(this, 16));
+        pw.addView(UI.tv(this, "Confirm password", 13, false, dim));
+        pw.addView(UI.space(this, 8));
+        pass2Input = UI.input(this, "Type it again");
+        pass2Input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.addView(pass2Input, UI.matchWrap());
+        pw.addView(UI.space(this, 8));
+        pw.addView(UI.tv(this, "Optional, but with it you can log in again after reinstalling the app, without the key.", 12, false, dim));
+        col.addView(pw, UI.matchWrap());
+        col.addView(UI.space(this, 16));
 
         activate = UI.gradientButton(this, "Activate Premium", v -> activate());
         col.addView(activate);
-        col.addView(UI.space(this, 20));
+        col.addView(UI.textButton(this, "Already created a password? Log in", v -> startActivity(new Intent(this, LoginActivity.class))));
+        col.addView(UI.space(this, 16));
 
         LinearLayout info = UI.card(this, 20, 16, null, null);
         info.setOrientation(LinearLayout.HORIZONTAL);
@@ -76,11 +94,16 @@ public class KeyActivity extends BaseActivity {
             toast("Please enter your premium key.");
             return;
         }
+        String pass = passInput.getText().toString(), pass2 = pass2Input.getText().toString();
+        if (!pass.isEmpty() || !pass2.isEmpty()) {
+            if (pass.length() < 6) { toast("Password must be at least 6 characters."); return; }
+            if (!pass.equals(pass2)) { toast("The two passwords do not match."); return; }
+        }
         busy = true;
         activate.setText("Activating...");
         run(() -> {
             try {
-                Api.activate(key, deviceId);
+                Api.activate(key, deviceId, pass.isEmpty() ? null : pass);
                 return false;
             } catch (Api.ApiException e) {
                 // Not a student key: the owner can type the admin code here instead. The server checks it,

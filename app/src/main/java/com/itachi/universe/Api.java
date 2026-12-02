@@ -114,10 +114,24 @@ public final class Api {
         return m;
     }
 
-    public static void activate(String key, String deviceId) throws ApiException {
+    public static void activate(String key, String deviceId) throws ApiException { activate(key, deviceId, null); }
+
+    /** Logs in with the password the student created when activating. Only works on the key's own device. */
+    public static void login(String deviceId, String password) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("password", password);
+        JsonObject data = call("POST", "/login", body).getAsJsonObject();
+        premiumToken = data.get("token").getAsString();
+        prefs.edit().putString("premium_token", premiumToken)
+                .putString("premium_key", data.get("key").getAsString()).putString("premium_device", deviceId).apply();
+    }
+
+    public static void activate(String key, String deviceId, String password) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("key", key);
         body.addProperty("device_id", deviceId);
+        if (password != null && !password.isEmpty()) body.addProperty("password", password);
         JsonObject data = call("POST", "/activate", body).getAsJsonObject();
         premiumToken = data.get("token").getAsString();
         // Remembered so an expired login token can be renewed quietly instead of logging the student out.
