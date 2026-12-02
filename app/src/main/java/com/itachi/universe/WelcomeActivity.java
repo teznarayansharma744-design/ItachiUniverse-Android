@@ -50,6 +50,9 @@ public class WelcomeActivity extends BaseActivity {
         col.addView(option(R.drawable.ic_key, "Enter Premium Key", "Enter your key to unlock the full course", null, true,
                 v -> startActivity(new Intent(this, KeyActivity.class))));
         col.addView(UI.space(this, 16));
+        col.addView(option(R.drawable.ic_shield, "Log in", "Already created a password? Log in with it", null, false,
+                v -> startActivity(new Intent(this, LoginActivity.class))));
+        col.addView(UI.space(this, 16));
         col.addView(option(R.drawable.ic_star, "Get Premium", "Pay in Telegram and get your key instantly", null, false,
                 v -> openShopBot()));
         col.addView(UI.space(this, 28));
