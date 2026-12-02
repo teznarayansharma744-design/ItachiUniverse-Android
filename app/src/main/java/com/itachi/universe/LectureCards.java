@@ -34,11 +34,13 @@ public class LectureCards {
 
     private final Map<Integer, RingButton> dlButtons = new HashMap<>();
     private final Map<Integer, DownloadPanel> dlPanels = new HashMap<>();
-    private final Runnable dlRefresh = () -> {
-        if (!this.a.alive()) return;
+    private final Runnable dlRefresh = this::refreshAll;
+
+    private void refreshAll() {
+        if (!a.alive()) return;
         for (Map.Entry<Integer, RingButton> e : dlButtons.entrySet()) styleDl(e.getKey(), e.getValue());
         for (DownloadPanel p : dlPanels.values()) p.refresh();
-    };
+    }
 
     private void styleDl(int id, RingButton b) {
         int p = Downloads.progress(id);
