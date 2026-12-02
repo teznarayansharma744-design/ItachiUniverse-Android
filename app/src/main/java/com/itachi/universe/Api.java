@@ -116,6 +116,13 @@ public final class Api {
 
     public static void activate(String key, String deviceId) throws ApiException { activate(key, deviceId, null); }
 
+    public static void setPassword(String current, String newPassword) throws ApiException {
+        JsonObject body = new JsonObject();
+        if (current != null && !current.isEmpty()) body.addProperty("current", current);
+        body.addProperty("new", newPassword);
+        call("POST", "/password", body);
+    }
+
     /** Logs in with the password the student created when activating. Only works on the key's own device. */
     public static void login(String deviceId, String password) throws ApiException {
         JsonObject body = new JsonObject();
