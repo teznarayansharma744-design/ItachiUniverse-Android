@@ -37,6 +37,7 @@
         <activity android:name=".KeyActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AccountActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ForgotActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".PasswordLoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".SubjectsActivity" android:exported="false" />

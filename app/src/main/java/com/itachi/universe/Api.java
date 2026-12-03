@@ -145,6 +145,26 @@ public final class Api {
                 .putString("premium_key", data.get("key").getAsString()).putString("premium_device", deviceId).apply();
     }
 
+    /** Sends a login code for the account with this email / phone (only if it belongs to this device). */
+    public static JsonObject otpSend(String deviceId, String identifier, String channel) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("identifier", identifier);
+        body.addProperty("channel", channel);
+        return call("POST", "/otp/send", body).getAsJsonObject();
+    }
+
+    public static void otpVerify(String deviceId, String identifier, String code) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("device_id", deviceId);
+        body.addProperty("identifier", identifier);
+        body.addProperty("code", code);
+        JsonObject data = call("POST", "/otp/verify", body).getAsJsonObject();
+        premiumToken = data.get("token").getAsString();
+        prefs.edit().putString("premium_token", premiumToken)
+                .putString("premium_key", data.get("key").getAsString()).putString("premium_device", deviceId).apply();
+    }
+
     /** Logs in with the password the student created when activating. Only works on the key's own device. */
     public static void login(String deviceId, String password) throws ApiException {
         JsonObject body = new JsonObject();
