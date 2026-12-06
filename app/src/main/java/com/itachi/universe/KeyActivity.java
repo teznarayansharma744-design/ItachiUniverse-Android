@@ -51,8 +51,11 @@ public class KeyActivity extends BaseActivity {
         idRow.addView(UI.textButton(this, "Copy", v -> copyToClipboard(deviceId, "Device ID copied.")));
         card.addView(idRow, UI.matchWrap());
         col.addView(card, UI.matchWrap());
-        col.addView(UI.space(this, 16));
+        col.addView(UI.space(this, 20));
 
+        activate = UI.gradientButton(this, "Activate Premium", v -> activate());
+        col.addView(activate);
+        col.addView(UI.space(this, 8));
         col.addView(UI.textButton(this, "Already created a password? Log in", v -> startActivity(new Intent(this, LoginActivity.class))));
         col.addView(UI.space(this, 16));
 
