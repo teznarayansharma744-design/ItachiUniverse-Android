@@ -50,8 +50,8 @@ class UnitsActivity : BaseActivity() {
                                 }
                                 FolderCard(
                                     title = unit.name,
-                                    subtitle = "${unit.videos()} videos / ${unit.pdfs()} PDFs",
-                                    badge = badge, kind = "unit", id = unit.id, thumbV = unit.thumbV,
+                                    pills = listOf("${unit.videos()} videos", "${unit.pdfs()} PDFs"),
+                                    flag = badge, leadingText = "${ui + 1}", kind = "unit", id = unit.id, thumbV = unit.thumbV,
                                     tint = Color(subject.tint or 0xFF000000.toInt()),
                                     icon = R.drawable.m_folder_outline,
                                     onClick = {

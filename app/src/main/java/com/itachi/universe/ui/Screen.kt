@@ -60,7 +60,7 @@ fun GlassHeader(
         ) { MIcon(R.drawable.m_arrow_left, cs.onPrimary, 24.dp) }
         Column(Modifier.padding(start = 12.dp)) {
             if (caption.isNotEmpty()) Text(caption, color = cs.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
-            Text(title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

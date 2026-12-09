@@ -75,6 +75,12 @@ private val Poppins = FontFamily(
     Font(R.font.poppins_bold, FontWeight.Bold),
 )
 
+/** Headlines: Inter Display, tight and heavy, so titles feel designed instead of default. */
+val DisplayFont = FontFamily(
+    Font(R.font.inter_display_bold, FontWeight.Bold),
+    Font(R.font.inter_display_extrabold, FontWeight.ExtraBold),
+)
+
 private fun TextStyle.p(): TextStyle = copy(fontFamily = Poppins)
 
 private fun poppinsTypography(): Typography {

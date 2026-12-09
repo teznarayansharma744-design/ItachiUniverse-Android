@@ -47,8 +47,8 @@ class SubjectsActivity : BaseActivity() {
                             item(key = "s${s.id}") {
                                 FolderCard(
                                     title = s.name,
-                                    subtitle = "${s.units.size} units / ${s.lectures()} lectures",
-                                    badge = null, kind = "subject", id = s.id, thumbV = s.thumbV,
+                                    pills = listOf("${s.units.size} units", "${s.lectures()} lectures"),
+                                    kind = "subject", id = s.id, thumbV = s.thumbV,
                                     tint = Color(s.tint or 0xFF000000.toInt()),
                                     icon = if (si % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
                                     onClick = {

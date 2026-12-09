@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.google.gson.JsonObject
+import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.FolderCard
 import com.itachi.universe.ui.GlassNavBar
 import com.itachi.universe.ui.ItachiTheme
@@ -224,8 +225,7 @@ class HomeActivity : BaseActivity() {
                 item(key = "b${b.id}") {
                     FolderCard(
                         title = b.name,
-                        subtitle = "${b.subjects.size} subjects / ${b.lectures()} lectures",
-                        badge = null,
+                        pills = listOf("${b.subjects.size} subjects", "${b.lectures()} lectures"),
                         kind = "batch", id = b.id, thumbV = b.thumbV,
                         tint = Color(b.tint or 0xFF000000.toInt()),
                         icon = if (index % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
@@ -247,7 +247,7 @@ class HomeActivity : BaseActivity() {
                         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Welcome back", color = cs.onSurfaceVariant, fontSize = 13.sp)
-                                Text("Itachi Universe", color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                Text("Itachi Universe", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp)
                             }
                             Text(
                                 if (Access.isDemo()) "DEMO" else "PREMIUM", color = cs.onPrimaryContainer, fontSize = 11.sp,
@@ -316,7 +316,7 @@ class HomeActivity : BaseActivity() {
         Page {
             Refreshable {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                    item { Text("Library", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp)) }
+                    item { Text("Library", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 16.dp)) }
                     batches()
                 }
             }
@@ -330,7 +330,7 @@ class HomeActivity : BaseActivity() {
         var fx by remember { mutableStateOf(LiquidFx.enabled(this@HomeActivity)) }
         Page {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                item { Text("Settings", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                item { Text("Settings", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp) }
                 item { SectionTitle("Appearance") }
                 item {
                     SettingsGroup {
@@ -380,7 +380,7 @@ class HomeActivity : BaseActivity() {
         val cs = MaterialTheme.colorScheme
         Page {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                item { Text("About Developer", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp)) }
+                item { Text("About Developer", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 16.dp)) }
                 item {
                     val doc = aboutDoc
                     val err = aboutError
@@ -410,7 +410,7 @@ class HomeActivity : BaseActivity() {
         val cs = MaterialTheme.colorScheme
         Page {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                item { Text("Admin", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                item { Text("Admin", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp) }
                 item { Text("Manage keys, content and the announcement banner.", color = cs.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) }
                 item {
                     SettingsGroup {

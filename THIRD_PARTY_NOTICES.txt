@@ -9,3 +9,4 @@ Review the dependency license and comply with its source-distribution and
 redistribution requirements before distributing an APK that includes it.
 
 Material Design Icons (Pictogrammers), Apache License 2.0: the m_*.xml vector icons in res/drawable.
+Inter Display font (Rasmus Andersson), SIL Open Font License 1.1: res/font/inter_display_*.otf

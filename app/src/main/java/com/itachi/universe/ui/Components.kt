@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -80,12 +81,46 @@ fun FolderImage(kind: String, id: Int, version: String, modifier: Modifier = Mod
     }
 }
 
-/** Big 16:9 folder card: the picture fills it; without a picture it shows a colour and an icon. */
+/** A small tonal pill such as "7 subjects". */
+@Composable
+fun InfoPill(text: String, strong: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    Text(
+        text, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        color = if (strong) cs.onPrimary else cs.onPrimaryContainer,
+        modifier = Modifier
+            .background(if (strong) cs.primary else cs.primaryContainer, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun ArrowButton() {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(38.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+        MIcon(com.itachi.universe.R.drawable.m_chevron_right, cs.onPrimary, 22.dp)
+    }
+}
+
+@Composable
+private fun Modifier.cardLook(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val light = cs.background.red > 0.5f
+    return this
+        .then(if (light) Modifier.shadow(6.dp, shape, ambientColor = Color(0x33A3122A), spotColor = Color(0x33A3122A)) else Modifier)
+        .clip(shape)
+        .background(cs.surfaceContainerHigh)
+        .outlined(shape)
+}
+
+/**
+ * Folder card. With a picture it is big: the 16:9 picture on top, completely clear, and the name below it.
+ * Without a picture it is a small row with a coloured icon tile, so empty folders do not waste space.
+ */
 @Composable
 fun FolderCard(
     title: String,
-    subtitle: String,
-    badge: String?,
+    pills: List<String>,
     kind: String,
     id: Int,
     thumbV: String,
@@ -93,57 +128,64 @@ fun FolderCard(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    leadingText: String? = null,
+    flag: String? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(shape)
-            .outlined(shape)
-            .clickable(onClick = onClick)
-    ) {
-        val pic = thumbV.isNotEmpty()
-        if (pic) {
-            FolderImage(kind, id, thumbV, Modifier.fillMaxSize())
-            // only a soft strip behind the words, so the picture itself stays clear
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color(0x99000000))
-                )
-            )
-        } else {
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.linearGradient(listOf(tint, Color(
-                        red = tint.red * 0.62f, green = tint.green * 0.62f, blue = tint.blue * 0.62f, alpha = 1f)))
-                )
-            )
-            MIcon(icon, Color.White.copy(alpha = 0.35f), 88.dp, Modifier.align(Alignment.Center))
+    if (thumbV.isNotEmpty()) {
+        Column(modifier.fillMaxWidth().cardLook(shape).clickable(onClick = onClick).padding(6.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(22.dp))) {
+                FolderImage(kind, id, thumbV, Modifier.fillMaxSize())
+                if (flag != null) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { InfoPill(flag, strong = true) }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, color = cs.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
+                        letterSpacing = (-0.3).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { pills.forEach { InfoPill(it) } }
+                }
+                ArrowButton()
+            }
         }
-        if (badge != null) {
-            Text(
-                badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
-                    .background(Color(0x66000000), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
-        val shadow = androidx.compose.ui.graphics.Shadow(Color(0xAA000000), blurRadius = 8f)
-        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = androidx.compose.ui.text.TextStyle(shadow = shadow))
-            Text(subtitle, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, maxLines = 1,
-                style = androidx.compose.ui.text.TextStyle(shadow = shadow))
+    } else {
+        Row(
+            modifier.fillMaxWidth().cardLook(shape).clickable(onClick = onClick).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                Modifier.size(60.dp).clip(RoundedCornerShape(20.dp)).background(
+                    Brush.linearGradient(listOf(tint, Color(tint.red * 0.6f, tint.green * 0.6f, tint.blue * 0.6f, 1f)))
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (leadingText != null) Text(leadingText, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
+                else MIcon(icon, Color.White, 28.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
+                    letterSpacing = (-0.2).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pills.forEach { InfoPill(it) }
+                    if (flag != null) InfoPill(flag, strong = true)
+                }
+            }
+            ArrowButton()
         }
     }
 }
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        modifier = modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp),
-    )
+    val cs = MaterialTheme.colorScheme
+    Row(modifier.padding(start = 4.dp, top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 5.dp, height = 20.dp).clip(RoundedCornerShape(3.dp)).background(cs.primary))
+        Text(text, color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
+            letterSpacing = (-0.2).sp, modifier = Modifier.padding(start = 10.dp))
+    }
 }
 
 /** One rounded group of settings rows. */
