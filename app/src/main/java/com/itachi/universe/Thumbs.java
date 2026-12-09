@@ -38,6 +38,14 @@ public final class Thumbs {
         fetch(c, iv, kind.charAt(0) + "" + id + "_" + version, "/thumb/" + kind + "/" + id, false);
     }
 
+    /** Same as loadFolder, but hands the picture to [cb] (on the main thread) instead of an ImageView. Used by the Compose screens. */
+    public static void loadFolderBitmap(Context c, String kind, int id, String version, java.util.function.Consumer<Bitmap> cb) {
+        ImageView proxy = new ImageView(c) {
+            @Override public void setImageBitmap(Bitmap b) { if (b != null) cb.accept(b); }
+        };
+        loadFolder(c, proxy, kind, id, version);
+    }
+
     /** A rounded picture tile for a folder. Returns [fallback] when the folder has no custom thumbnail. */
     public static android.view.View folderTile(Context c, android.view.View fallback, String kind, int id, String version,
                                                int wDp, int hDp) {

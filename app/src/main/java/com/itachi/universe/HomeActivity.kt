@@ -1,0 +1,423 @@
+package com.itachi.universe
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.widget.LinearLayout
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import com.google.gson.JsonObject
+import com.itachi.universe.ui.FolderCard
+import com.itachi.universe.ui.GlassNavBar
+import com.itachi.universe.ui.ItachiTheme
+import com.itachi.universe.ui.MIcon
+import com.itachi.universe.ui.NavItem
+import com.itachi.universe.ui.SectionTitle
+import com.itachi.universe.ui.SettingsGroup
+import com.itachi.universe.ui.SettingsRow
+import com.itachi.universe.ui.backdropSource
+import com.itachi.universe.ui.rememberBackdrop
+import kotlinx.coroutines.launch
+
+/** Home screen in Jetpack Compose: Material 3 (solid red and black) with a floating glass bar. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+class HomeActivity : BaseActivity() {
+    private var version by mutableIntStateOf(0)
+    private var announce by mutableStateOf<Pair<String, String>?>(null)
+    private var glassOn by mutableStateOf(true)
+    private var aboutDoc by mutableStateOf<JsonObject?>(null)
+    private var aboutError by mutableStateOf<String?>(null)
+
+    private fun refresh() { if (alive()) version++ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val dark = UI.dark(this)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+        glassOn = LiquidFx.enabled(this)
+        val admin = Api.hasAdminSession()
+        Catalog.load { refresh() }
+        loadAnnouncement()
+        loadAbout()
+        Updater.check(this, false)
+        setContent { ItachiTheme(dark) { Root(dark, admin) } }
+    }
+
+    private fun loadAnnouncement() {
+        run(Api.Job<JsonObject> { Api.announce() }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(d: JsonObject) {
+                val text = Models.str(d, "text")
+                val link = Models.str(d, "link")
+                val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+                announce = if (text.isEmpty() || text.hashCode().toString() == prefs.getString("ann_dismissed", "")) null
+                else Pair(text, link)
+            }
+            override fun onError(e: Api.ApiException) {}
+        })
+    }
+
+    private fun loadAbout() {
+        aboutError = null
+        run(Api.Job<JsonObject> { Api.about() }, object : Api.Callback<JsonObject> {
+            override fun onSuccess(d: JsonObject) { aboutDoc = d }
+            override fun onError(e: Api.ApiException) { aboutError = e.message }
+        })
+    }
+
+    private fun confirmLogout() {
+        GlassDialog.Builder(this)
+            .setTitle("Log out?")
+            .setMessage("This removes premium from this phone. Your key stays valid, so you can enter it again on this device.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Log out") { _, _ ->
+                Api.clearPremium()
+                Access.premium = false
+                val i = Intent(this, WelcomeActivity::class.java)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                startActivity(i)
+                finish()
+            }.show()
+    }
+
+    private fun confirmAdminLogout() {
+        GlassDialog.Builder(this)
+            .setTitle("Log out of admin?")
+            .setMessage("The Admin tab disappears until you enter the admin code again.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Log out") { _, _ ->
+                Api.adminLogout()
+                val i = Intent(this, HomeActivity::class.java)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                startActivity(i)
+            }.show()
+    }
+
+    private fun openBatch(index: Int) {
+        val i = Intent(this, SubjectsActivity::class.java)
+        i.putExtra("b", index)
+        startActivity(i)
+    }
+
+    // ---------------------------------------------------------------- screen
+
+    @Composable
+    private fun Root(dark: Boolean, admin: Boolean) {
+        val cs = MaterialTheme.colorScheme
+        val backdrop = rememberBackdrop()
+        val pages = if (admin) 5 else 4
+        val pager = rememberPagerState(pageCount = { pages })
+        val scope = rememberCoroutineScope()
+        val items = buildList {
+            add(NavItem(R.drawable.m_home, R.drawable.m_home_outline, "Home"))
+            add(NavItem(R.drawable.m_book_open_variant, R.drawable.m_book_open_variant_outline, "Library"))
+            add(NavItem(R.drawable.m_cog, R.drawable.m_cog_outline, "Settings"))
+            add(NavItem(R.drawable.m_information_outline, R.drawable.m_information_outline, "About"))
+            if (admin) add(NavItem(R.drawable.m_shield_account_outline, R.drawable.m_shield_account_outline, "Admin"))
+        }
+        Box(Modifier.fillMaxSize().background(cs.background)) {
+            // everything that scrolls is the source of the glass
+            Box(Modifier.fillMaxSize().backdropSource(backdrop).background(cs.background)) {
+                HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    when (page) {
+                        0 -> HomePage()
+                        1 -> LibraryPage()
+                        2 -> SettingsPage()
+                        3 -> AboutPage()
+                        else -> AdminPage()
+                    }
+                }
+            }
+            GlassNavBar(
+                items, pager.currentPage, { i -> scope.launch { pager.animateScrollToPage(i) } },
+                backdrop, glassOn,
+                Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun pagePadding() = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 130.dp)
+
+    @Composable
+    private fun Page(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { content() }
+    }
+
+    @Composable
+    private fun Refreshable(content: @Composable () -> Unit) {
+        val refreshing = Catalog.loading && Catalog.batches.isNotEmpty()
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { Catalog.load { refresh() } }, modifier = Modifier.fillMaxSize()) {
+            content()
+        }
+    }
+
+    private fun androidx.compose.foundation.lazy.LazyListScope.batches() {
+        val v = version   // recompose when the catalog changes
+        if (Catalog.loading && Catalog.batches.isEmpty()) {
+            item(key = "load$v") {
+                Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+        } else if (Catalog.error != null && Catalog.batches.isEmpty()) {
+            item(key = "err$v") {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(Catalog.error ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        TextButton({ Catalog.load { refresh() } }) { Text("Try again") }
+                    }
+                }
+            }
+        } else if (Catalog.batches.isEmpty()) {
+            item(key = "none$v") { Text("No batches yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            Catalog.batches.forEachIndexed { index, b ->
+                item(key = "b${b.id}") {
+                    FolderCard(
+                        title = b.name,
+                        subtitle = "${b.subjects.size} subjects / ${b.lectures()} lectures",
+                        badge = null,
+                        kind = "batch", id = b.id, thumbV = b.thumbV,
+                        tint = Color(b.tint or 0xFF000000.toInt()),
+                        icon = if (index % 2 == 0) R.drawable.m_book_open_variant_outline else R.drawable.m_folder_outline,
+                        onClick = { openBatch(index) },
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HomePage() {
+        val cs = MaterialTheme.colorScheme
+        Page {
+            Refreshable {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Welcome back", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                Text("Itachi Universe", color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                if (Access.isDemo()) "DEMO" else "PREMIUM", color = cs.onPrimaryContainer, fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+                                modifier = Modifier.background(cs.primaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                                .background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp))
+                                .clickable { startActivity(Intent(this@HomeActivity, SearchActivity::class.java)) }
+                                .padding(horizontal = 18.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            MIcon(R.drawable.m_magnify, cs.onSurfaceVariant, 22.dp)
+                            Text("Search lectures", color = cs.onSurfaceVariant, fontSize = 15.sp)
+                        }
+                    }
+                    announce?.let { (text, link) ->
+                        item(key = "ann") {
+                            Column(
+                                Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                                    .background(cs.primaryContainer, RoundedCornerShape(28.dp)).padding(16.dp),
+                            ) {
+                                Text(text, color = cs.onPrimaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Row {
+                                    if (link.isNotEmpty()) TextButton({
+                                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } catch (e: Exception) { toast("Could not open this link.") }
+                                    }) { Text("Open") }
+                                    TextButton({
+                                        getSharedPreferences("ui", MODE_PRIVATE).edit().putString("ann_dismissed", text.hashCode().toString()).apply()
+                                        announce = null
+                                    }) { Text("Dismiss") }
+                                }
+                            }
+                        }
+                    }
+                    if (Access.isDemo()) {
+                        item(key = "demo") {
+                            Column(
+                                Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                                    .background(cs.surfaceContainerHighest, RoundedCornerShape(28.dp))
+                                    .clickable { startActivity(Intent(this@HomeActivity, KeyActivity::class.java)) }.padding(16.dp),
+                            ) {
+                                Text("You are in Demo Mode", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("Only free lectures are unlocked. Tap to enter your premium key.", color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                TextButton({ startActivity(Intent(this@HomeActivity, LoginActivity::class.java)) }) { Text("Log in with your password") }
+                            }
+                        }
+                    }
+                    item { SectionTitle("Your batches") }
+                    batches()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun LibraryPage() {
+        val cs = MaterialTheme.colorScheme
+        Page {
+            Refreshable {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+                    item { Text("Library", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp)) }
+                    batches()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsPage() {
+        val cs = MaterialTheme.colorScheme
+        var dark by remember { mutableStateOf(UI.dark(this@HomeActivity)) }
+        var fx by remember { mutableStateOf(LiquidFx.enabled(this@HomeActivity)) }
+        Page {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+                item { Text("Settings", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                item { SectionTitle("Appearance") }
+                item {
+                    SettingsGroup {
+                        SettingsRow(R.drawable.m_weather_night, "Dark mode", if (dark) "On" else "Off", null, trailing = {
+                            Switch(dark, { dark = it; if (it != UI.dark(this@HomeActivity)) UI.toggleTheme(this@HomeActivity) })
+                        })
+                        if (LiquidFx.supported()) SettingsRow(R.drawable.m_water_outline, "Liquid & blur effects", "Real glass that blurs what is behind it", null, trailing = {
+                            Switch(fx, { fx = it; LiquidFx.set(this@HomeActivity, it); glassOn = it })
+                        })
+                    }
+                }
+                item { SectionTitle("Account") }
+                item {
+                    SettingsGroup {
+                        if (!Access.isDemo()) SettingsRow(R.drawable.m_download, "Downloads", "Lectures saved for offline watching", {
+                            startActivity(Intent(this@HomeActivity, DownloadsActivity::class.java))
+                        })
+                        if (!Access.isDemo()) SettingsRow(R.drawable.m_key_variant, "Account & password", "Phone, email and login password", {
+                            startActivity(Intent(this@HomeActivity, AccountActivity::class.java))
+                        })
+                        SettingsRow(R.drawable.m_fingerprint, "Device ID", DeviceId.get(this@HomeActivity), {
+                            copyToClipboard(DeviceId.get(this@HomeActivity), "Device ID copied.")
+                        })
+                    }
+                }
+                item { SectionTitle("App") }
+                item {
+                    SettingsGroup {
+                        SettingsRow(R.drawable.m_update, "Check for updates", "Current version ${BuildConfig.VERSION_NAME}", {
+                            Updater.check(this@HomeActivity, true)
+                        })
+                        SettingsRow(R.drawable.m_logout, "Log out from this device", null, { confirmLogout() })
+                    }
+                }
+                item {
+                    Text(
+                        "Itachi Universe  v${BuildConfig.VERSION_NAME}", color = cs.onSurfaceVariant, fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth().padding(top = 24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AboutPage() {
+        val cs = MaterialTheme.colorScheme
+        Page {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+                item { Text("About Developer", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp)) }
+                item {
+                    val doc = aboutDoc
+                    val err = aboutError
+                    when {
+                        doc != null -> AndroidView(
+                            factory = { c ->
+                                LinearLayout(c).also { box ->
+                                    box.orientation = LinearLayout.VERTICAL
+                                    AboutUi.render(this@HomeActivity, box, doc)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        err != null -> Column {
+                            Text(err, color = cs.onSurfaceVariant, fontSize = 14.sp)
+                            TextButton({ loadAbout() }) { Text("Try again") }
+                        }
+                        else -> CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AdminPage() {
+        val cs = MaterialTheme.colorScheme
+        Page {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
+                item { Text("Admin", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                item { Text("Manage keys, content and the announcement banner.", color = cs.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) }
+                item {
+                    SettingsGroup {
+                        SettingsRow(R.drawable.m_shield_account_outline, "Open admin panel", "Keys, content, banner", {
+                            startActivity(Intent(this@HomeActivity, AdminPanelActivity::class.java))
+                        })
+                        SettingsRow(R.drawable.m_logout, "Log out of admin", null, { confirmAdminLogout() })
+                    }
+                }
+            }
+        }
+    }
+}
