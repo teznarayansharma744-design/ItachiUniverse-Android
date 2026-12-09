@@ -10,6 +10,8 @@ public class SwipeFrame extends FrameLayout {
     public interface OnSwipe { void on(int dir); }
 
     public boolean enabled = true;
+    /** Called whenever anything inside changes (scroll, image loaded, animation); used to redraw glass above it. */
+    public Runnable onContentChanged;
     private OnSwipe cb;
     private final int slop;
     private float downX, downY;
@@ -19,6 +21,11 @@ public class SwipeFrame extends FrameLayout {
         super(c);
         this.cb = cb;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
+    }
+
+    @Override public void onDescendantInvalidated(android.view.View child, android.view.View target) {
+        super.onDescendantInvalidated(child, target);
+        if (onContentChanged != null) onContentChanged.run();
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {

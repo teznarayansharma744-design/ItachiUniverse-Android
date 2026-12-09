@@ -28,7 +28,7 @@ public class HomeActivity extends BaseActivity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         FrameLayout root = new FrameLayout(this);
-        FrameLayout content = new SwipeFrame(this, dir -> {
+        SwipeFrame content = new SwipeFrame(this, dir -> {
             int n = tabs.length, to = nav.getSelected() + dir;
             if (to >= 0 && to < n) select(to);
         });
@@ -51,6 +51,9 @@ public class HomeActivity extends BaseActivity {
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         np.setMargins(UI.dp(this, 20), 0, UI.dp(this, 20), UI.dp(this, 16));
         root.addView(nav, np);
+        // the bar is real glass: it blurs and bends whatever scrolls behind it
+        nav.setBackground(new GlassDrawable(this, UI.dp(this, 26), 0, 1f).live(nav, content));
+        content.onContentChanged = () -> { if (LiquidFx.enabled(this)) nav.invalidate(); };
 
         setScreen(root);
         nav.select(0, false);
@@ -324,6 +327,23 @@ public class HomeActivity extends BaseActivity {
         dark.addView(sw);
         col.addView(dark, UI.matchWrap());
         col.addView(UI.space(this, 12));
+
+        if (LiquidFx.supported()) {   // live blur + lens glass (Android 12+)
+            LinearLayout fx = UI.card(this, 22, 18, null, null);
+            fx.setOrientation(LinearLayout.HORIZONTAL);
+            fx.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout fxText = new LinearLayout(this);
+            fxText.setOrientation(LinearLayout.VERTICAL);
+            fxText.addView(UI.tv(this, "Liquid & blur effects", 16, true, text));
+            fxText.addView(UI.tv(this, "Real glass that blurs what is behind it", 13, false, dim));
+            fx.addView(fxText, new LinearLayout.LayoutParams(0, -2, 1f));
+            Switch fsw = new Switch(this);
+            fsw.setChecked(LiquidFx.enabled(this));
+            fsw.setOnCheckedChangeListener((v, on) -> { LiquidFx.set(this, on); if (nav != null) nav.invalidate(); });
+            fx.addView(fsw);
+            col.addView(fx, UI.matchWrap());
+            col.addView(UI.space(this, 12));
+        }
 
         LinearLayout dl = UI.card(this, 22, 18, null, v -> startActivity(new Intent(this, DownloadsActivity.class)));
         dl.setOrientation(LinearLayout.HORIZONTAL);

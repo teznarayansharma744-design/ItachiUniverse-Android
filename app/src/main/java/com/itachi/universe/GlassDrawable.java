@@ -9,6 +9,8 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
+import android.view.View;
 import android.graphics.drawable.Drawable;
 
 /**
@@ -25,9 +27,13 @@ public class GlassDrawable extends Drawable {
     private final boolean dark;
     private final int tint;
     private final float strength;
+    private final Context ctx;
+    private final Paint veil = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private LiveGlass live;
 
     /** strength 1 = normal card, about 1.7 = brighter (selected tab, buttons). tint 0 = none. */
     public GlassDrawable(Context c, float radiusPx, int tint, float strength) {
+        this.ctx = c.getApplicationContext();
         this.radius = radiusPx;
         this.dark = UI.dark(c);
         this.tint = tint;
@@ -35,6 +41,15 @@ public class GlassDrawable extends Drawable {
         this.stroke = Math.max(1f, UI.dp(c, 1));
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(stroke);
+    }
+
+    /** Makes this glass real: it blurs and bends what [source] shows behind [target] (Android 12+). [source] must not contain [target]. */
+    public GlassDrawable live(View target, View source) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            live = new LiveGlass(target, source, radius, ctx.getResources().getDisplayMetrics().density);
+            veil.setColor(dark ? 0x1FFFFFFF : 0x4DFFFFFF);
+        }
+        return this;
     }
 
     private static int a(int color, float alphaMul) {
@@ -68,7 +83,10 @@ public class GlassDrawable extends Drawable {
     @Override public void draw(Canvas cv) {
         if (rect.width() <= 0) return;
         float ri = Math.max(0f, radius - stroke);
-        cv.drawRoundRect(inner, ri, ri, fill);
+        boolean real = live != null && LiquidFx.enabled(ctx)
+                && live.draw(cv, getBounds().width(), getBounds().height());
+        if (real) cv.drawRoundRect(inner, ri, ri, veil);
+        else cv.drawRoundRect(inner, ri, ri, fill);
         if (tint != 0) cv.drawRoundRect(inner, ri, ri, tintPaint);
         float r = Math.max(0f, radius - stroke / 2f);
         cv.drawRoundRect(rect, r, r, rim);
