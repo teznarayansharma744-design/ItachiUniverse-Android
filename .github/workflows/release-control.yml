@@ -1,0 +1,34 @@
+name: Release control
+
+# Decides which build the app's in-app updater offers to users.
+#   publish: makes the tag the latest release, so every user is offered the update.
+#   hold:    turns it back into a pre-release, which the updater ignores.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v1050"
+        required: true
+      action:
+        description: "publish (everyone gets the update) or hold (hide it from the updater)"
+        required: true
+        default: hold
+        type: choice
+        options: [hold, publish]
+
+permissions:
+  contents: write
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ inputs.action }}" = "publish" ]; then
+            gh release edit "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          else
+            gh release edit "${{ inputs.tag }}" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
+          fi
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 5
