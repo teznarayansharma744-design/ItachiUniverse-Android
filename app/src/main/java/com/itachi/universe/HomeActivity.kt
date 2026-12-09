@@ -60,6 +60,7 @@ import com.itachi.universe.ui.SectionTitle
 import com.itachi.universe.ui.SettingsGroup
 import com.itachi.universe.ui.SettingsRow
 import com.itachi.universe.ui.backdropSource
+import com.itachi.universe.ui.outlined
 import com.itachi.universe.ui.rememberBackdrop
 import kotlinx.coroutines.launch
 
@@ -259,6 +260,7 @@ class HomeActivity : BaseActivity() {
                         Row(
                             Modifier.fillMaxWidth().padding(bottom = 16.dp)
                                 .background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp))
+                                .outlined(RoundedCornerShape(28.dp))
                                 .clickable { startActivity(Intent(this@HomeActivity, SearchActivity::class.java)) }
                                 .padding(horizontal = 18.dp, vertical = 15.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +274,7 @@ class HomeActivity : BaseActivity() {
                         item(key = "ann") {
                             Column(
                                 Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                                    .background(cs.primaryContainer, RoundedCornerShape(28.dp)).padding(16.dp),
+                                    .background(cs.primaryContainer, RoundedCornerShape(28.dp)).outlined(RoundedCornerShape(28.dp)).padding(16.dp),
                             ) {
                                 Text(text, color = cs.onPrimaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Row {
@@ -291,7 +293,8 @@ class HomeActivity : BaseActivity() {
                         item(key = "demo") {
                             Column(
                                 Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                                    .background(cs.surfaceContainerHighest, RoundedCornerShape(28.dp))
+                                    .background(cs.surfaceContainerHigh, RoundedCornerShape(28.dp))
+                                    .outlined(RoundedCornerShape(28.dp))
                                     .clickable { startActivity(Intent(this@HomeActivity, KeyActivity::class.java)) }.padding(16.dp),
                             ) {
                                 Text("You are in Demo Mode", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)

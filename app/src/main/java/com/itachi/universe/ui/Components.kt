@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itachi.universe.Thumbs
+
+/** A thin outline so cards stay visible on any background (most needed in light mode). */
+@Composable
+fun Modifier.outlined(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val light = cs.background.red > 0.5f
+    return this.border(1.dp, if (light) cs.outlineVariant else cs.outlineVariant.copy(alpha = 0.55f), shape)
+}
 
 @Composable
 fun MIcon(@DrawableRes id: Int, tint: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {
@@ -91,19 +100,27 @@ fun FolderCard(
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(shape)
+            .outlined(shape)
             .clickable(onClick = onClick)
     ) {
-        if (thumbV.isNotEmpty()) {
+        val pic = thumbV.isNotEmpty()
+        if (pic) {
             FolderImage(kind, id, thumbV, Modifier.fillMaxSize())
+            // only a soft strip behind the words, so the picture itself stays clear
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color(0x99000000))
+                )
+            )
         } else {
             Box(
-                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint, tint.copy(alpha = 0.55f), Color(0xFF1A0508))))
+                Modifier.fillMaxSize().background(
+                    Brush.linearGradient(listOf(tint, Color(
+                        red = tint.red * 0.62f, green = tint.green * 0.62f, blue = tint.blue * 0.62f, alpha = 1f)))
+                )
             )
-            MIcon(icon, Color.White.copy(alpha = 0.22f), 96.dp, Modifier.align(Alignment.Center))
+            MIcon(icon, Color.White.copy(alpha = 0.35f), 88.dp, Modifier.align(Alignment.Center))
         }
-        Box(
-            Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xCC000000)))
-        )
         if (badge != null) {
             Text(
                 badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
@@ -111,9 +128,12 @@ fun FolderCard(
                     .background(Color(0x66000000), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
+        val shadow = androidx.compose.ui.graphics.Shadow(Color(0xAA000000), blurRadius = 8f)
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, maxLines = 1)
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = androidx.compose.ui.text.TextStyle(shadow = shadow))
+            Text(subtitle, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(shadow = shadow))
         }
     }
 }
@@ -129,8 +149,9 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 /** One rounded group of settings rows. */
 @Composable
 fun SettingsGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
     Surface(
-        modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        modifier.fillMaxWidth().outlined(shape), shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) { Column { content() } }
 }
@@ -184,9 +205,9 @@ fun GlassNavBar(
             .height(68.dp)
             .glass(
                 backdrop, 34.dp,
-                veil = if (dark) Color(0x24FFFFFF) else Color(0x66FFFFFF),
-                fallback = cs.surfaceContainerHighest.copy(alpha = 0.94f),
-                rim = if (dark) Color(0x66FFFFFF) else Color(0xCCFFFFFF),
+                veil = if (dark) Color(0x24FFFFFF) else Color(0x99FFFFFF),
+                fallback = if (dark) cs.surfaceContainerHighest.copy(alpha = 0.94f) else Color(0xF2FFFFFF),
+                rim = if (dark) Color(0x66FFFFFF) else Color(0x66000000),
                 enabled = glassOn,
             )
             .padding(horizontal = 8.dp),
