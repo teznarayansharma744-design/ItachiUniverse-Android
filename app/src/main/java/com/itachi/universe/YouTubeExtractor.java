@@ -32,8 +32,12 @@ import okhttp3.Response;
 public final class YouTubeExtractor {
     private YouTubeExtractor() {}
 
+    public static final String ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
     public static final String ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
     private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+    private static volatile String lastWorkingUa = ANDROID_VR_UA;
+
+    public static String activeUa() { return lastWorkingUa; }
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final Pattern EXPIRE_PATH_RE = Pattern.compile("/expire/(\\d+)");
 
@@ -45,11 +49,47 @@ public final class YouTubeExtractor {
 
     public static Models.StreamBundle extract(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
-        Models.StreamBundle b = tryAndroid(videoId);
-        if (b != null && b.streams != null && !b.streams.isEmpty()) return b;
+        Models.StreamBundle b = tryAndroidVr(videoId);
+        if (isPlayable(b, ANDROID_VR_UA)) { lastWorkingUa = ANDROID_VR_UA; return b; }
+        b = tryAndroid(videoId);
+        if (isPlayable(b, ANDROID_UA)) { lastWorkingUa = ANDROID_UA; return b; }
         b = tryIos(videoId);
-        if (b != null && b.streams != null && !b.streams.isEmpty()) return b;
+        if (isPlayable(b, IOS_UA)) { lastWorkingUa = IOS_UA; return b; }
         return null;
+    }
+
+    /** Verifies with a 1-byte Range request that GoogleVideo doesn't reject the URL with HTTP 403. */
+    private static boolean isPlayable(Models.StreamBundle b, String ua) {
+        if (b == null || b.streams == null || b.streams.isEmpty()) return false;
+        String testUrl = b.streams.get(0).url;
+        if (testUrl == null || testUrl.isEmpty()) return false;
+        try {
+            Request req = new Request.Builder()
+                    .url(testUrl)
+                    .header("User-Agent", ua)
+                    .header("Range", "bytes=0-0")
+                    .build();
+            try (Response resp = HTTP.newCall(req).execute()) {
+                int c = resp.code();
+                return c == 200 || c == 206;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static Models.StreamBundle tryAndroidVr(String videoId) {
+        JsonObject client = new JsonObject();
+        client.addProperty("clientName", "ANDROID_VR");
+        client.addProperty("clientVersion", "1.60.19");
+        client.addProperty("deviceMake", "Oculus");
+        client.addProperty("deviceModel", "Quest 3");
+        client.addProperty("osName", "Android");
+        client.addProperty("osVersion", "12L");
+        client.addProperty("androidSdkVersion", 32);
+        client.addProperty("hl", "en");
+        client.addProperty("gl", "IN");
+        return fetchClient(videoId, client, "28", "1.60.19", ANDROID_VR_UA);
     }
 
     private static Models.StreamBundle tryAndroid(String videoId) {

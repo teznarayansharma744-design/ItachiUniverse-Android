@@ -704,7 +704,7 @@ public class PlayerActivity extends BaseActivity {
         if (directPlayUrl != null && !directPlayUrl.isEmpty()) {
             videoHolder.removeAllViews();
             java.util.Map<String, String> hdrs = directPlayUrl.contains("googlevideo.com")
-                    ? java.util.Collections.singletonMap("User-Agent", YouTubeExtractor.ANDROID_UA)
+                    ? java.util.Collections.singletonMap("User-Agent", YouTubeExtractor.activeUa())
                     : java.util.Collections.emptyMap();
             startExo(new Models.PlaySource(directPlayUrl, hdrs));
             return;

@@ -265,7 +265,7 @@ object PrivateDownloads {
                 connectTimeout = timeoutMs
                 readTimeout = 35000
                 instanceFollowRedirects = false
-                val ua = if (current.contains("googlevideo.com", ignoreCase = true)) YouTubeExtractor.ANDROID_UA else CHROME_UA
+                val ua = if (current.contains("googlevideo.com", ignoreCase = true)) YouTubeExtractor.activeUa() else CHROME_UA
                 setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "*/*")
             }
