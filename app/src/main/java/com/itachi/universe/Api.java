@@ -273,16 +273,16 @@ public final class Api {
     }
 
     public static int adminClearStreamUrls() throws ApiException {
-        JsonObject d = adminCall("POST", "/admin/streams/clear", null).getAsJsonObject();
+        JsonObject d = call("POST", "/admin/streams/clear", null).getAsJsonObject();
         return d.has("cleared") && !d.get("cleared").isJsonNull() ? d.get("cleared").getAsInt() : 0;
     }
 
     public static void adminRefreshStreamUrls() throws ApiException {
-        adminCall("POST", "/admin/streams/refresh", null);
+        call("POST", "/admin/streams/refresh", null);
     }
 
     public static java.util.List<String> adminConsoleLogs(int lines) throws ApiException {
-        JsonObject d = adminCall("GET", "/admin/console/logs?lines=" + lines, null).getAsJsonObject();
+        JsonObject d = call("GET", "/admin/console/logs?lines=" + lines, null).getAsJsonObject();
         java.util.List<String> out = new java.util.ArrayList<>();
         if (d.has("lines") && d.get("lines").isJsonArray()) {
             for (JsonElement e : d.getAsJsonArray("lines")) out.add(e.getAsString());
@@ -293,7 +293,7 @@ public final class Api {
     public static JsonObject adminConsoleExec(String command) throws ApiException {
         JsonObject body = new JsonObject();
         body.addProperty("command", command);
-        return adminCall("POST", "/admin/console/exec", body).getAsJsonObject();
+        return call("POST", "/admin/console/exec", body).getAsJsonObject();
     }
 
     public static void adminLogout() {
