@@ -86,7 +86,7 @@ private data class DlQuality(
     val expiresAt: Long = 0L,
 ) {
     /** URL best suited for ExoPlayer (prefers direct original URL, falls back to 1h stream pass-through). */
-    fun playableUrl(): String = directUrl.ifEmpty { streamUrl }
+    fun playableUrl(): String = streamUrl.ifEmpty { directUrl }
 
     /** URL best suited for Android DownloadManager (uses 1h pass-through when headers are needed, else direct). */
     fun saveUrl(): String = downloadUrl.ifEmpty { directUrl }.ifEmpty { streamUrl }
@@ -907,7 +907,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 val playUrl = if (task.status == "completed" && task.localUri.isNotEmpty()) {
                                                     task.localUri
                                                 } else {
-                                                    task.directUrl.ifEmpty { task.streamUrl }
+                                                    task.streamUrl.ifEmpty { task.directUrl }
                                                 }
                                                 openInAppPlayer(ctx, playUrl, task.title, "${task.quality} • ${task.site}")
                                             },
