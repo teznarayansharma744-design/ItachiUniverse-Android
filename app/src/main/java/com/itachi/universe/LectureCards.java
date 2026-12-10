@@ -50,13 +50,13 @@ public class LectureCards {
     }
 
     /** Name of the folder these lectures sit in: "Subject / Unit", just the subject, or the batch. */
-    private String folderLabel() {
+    public String folderLabel() {
         if (unit == batchDirect) return subject.name;
         if (unit == subject.direct) return subject.name;
         return subject.name + " / " + unit.name;
     }
 
-    private void onDlTap(Models.Lecture l) {
+    public void onDlTap(Models.Lecture l) {
         if (Downloads.progress(l.id) >= 0) { Downloads.cancel(l.id); return; }
         if (Downloads.has(a, l.id)) {
             new GlassDialog.Builder(a).setTitle("Remove a download?")
@@ -246,7 +246,7 @@ public class LectureCards {
         return card;
     }
 
-    private void play(Models.Lecture l) {
+    public void play(Models.Lecture l) {
         Intent i = new Intent(a, PlayerActivity.class);
         i.putExtra("id", l.id);
         i.putExtra("title", l.title);
@@ -272,7 +272,7 @@ public class LectureCards {
         a.startActivity(i);
     }
 
-    private void openPdf(Models.Lecture l) {
+    public void openPdf(Models.Lecture l) {
         Intent i = new Intent(a, PdfActivity.class);
         i.putExtra("id", l.id);
         i.putExtra("title", l.title);

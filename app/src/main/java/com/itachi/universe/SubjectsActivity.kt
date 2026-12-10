@@ -21,6 +21,7 @@ import com.itachi.universe.ui.SectionTitle
 /** Inside a batch: its subjects as 16:9 cards, and any lectures added straight into the batch. */
 class SubjectsActivity : BaseActivity() {
     private var cards: LectureCards? = null
+    private val dl = DlTick()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,9 +63,7 @@ class SubjectsActivity : BaseActivity() {
                             if (batch.subjects.isNotEmpty()) item { SectionTitle("Lectures") }
                             batch.direct.lectures.forEach { l ->
                                 item(key = "l${l.id}") {
-                                    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                                        AndroidView(factory = { cards!!.lectureCard(l) }, modifier = Modifier.fillMaxWidth())
-                                    }
+                                    LectureRowCard(l, cards!!, dl.value, Modifier.padding(bottom = 12.dp))
                                 }
                             }
                         }
@@ -74,6 +73,6 @@ class SubjectsActivity : BaseActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); cards?.start() }
-    override fun onStop() { super.onStop(); cards?.stop() }
+    override fun onStart() { super.onStart(); dl.start() }
+    override fun onStop() { super.onStop(); dl.stop() }
 }
