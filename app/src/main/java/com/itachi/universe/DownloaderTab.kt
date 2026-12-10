@@ -1,12 +1,9 @@
 package com.itachi.universe
 
-import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,13 +37,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +70,7 @@ import com.itachi.universe.ui.SectionTitle
 import com.itachi.universe.ui.outlined
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class DlQuality(
@@ -85,70 +84,8 @@ private data class DlQuality(
     val downloadUrl: String = "",
     val expiresAt: Long = 0L,
 ) {
-    /** URL best suited for ExoPlayer (prefers direct original URL, falls back to 1h stream pass-through). */
     fun playableUrl(): String = streamUrl.ifEmpty { directUrl }
-
-    /** URL best suited for Android DownloadManager (uses 1h pass-through when headers are needed, else direct). */
-    fun saveUrl(): String = downloadUrl.ifEmpty { directUrl }.ifEmpty { streamUrl }
 }
-
-private data class LocalDlTask(
-    val dmId: Long,
-    val title: String,
-    val site: String,
-    val quality: String,
-    val ext: String,
-    val directUrl: String,
-    val streamUrl: String,
-    val localUri: String = "",
-    val status: String = "downloading", // downloading, paused, completed, failed
-    val percent: Int = 0,
-    val downloadedStr: String = "",
-    val totalStr: String = "",
-    val expiresAtSec: Long = 0L,
-    val error: String = "",
-)
-
-private data class SupportedSite(
-    val key: String,
-    val name: String,
-    val category: String,
-    val domain: String,
-    val bgColor: Long,
-    val bgColor2: Long = bgColor,
-    val badgeText: String = "",
-)
-
-private val SUPPORTED_SITES = listOf(
-    SupportedSite("youtube", "YouTube", "Video", "youtube.com / youtu.be", 0xFFFF0000),
-    SupportedSite("ytmusic", "YouTube Music", "Audio", "music.youtube.com", 0xFFE50914),
-    SupportedSite("instagram", "Instagram", "Social", "Reels, Posts & Stories", 0xFFE1306C, 0xFFF77737),
-    SupportedSite("facebook", "Facebook", "Social", "Videos & Reels", 0xFF1877F2, badgeText = "f"),
-    SupportedSite("twitter", "X (Twitter)", "Social", "x.com / twitter.com", 0xFF14171A, badgeText = "X"),
-    SupportedSite("tiktok", "TikTok", "Social", "tiktok.com", 0xFF111111, badgeText = "TT"),
-    SupportedSite("reddit", "Reddit", "Social", "reddit.com / v.redd.it", 0xFFFF4500, badgeText = "r/"),
-    SupportedSite("vimeo", "Vimeo", "Video", "vimeo.com", 0xFF1AB7EA, badgeText = "v"),
-    SupportedSite("dailymotion", "Dailymotion", "Video", "dailymotion.com", 0xFF0066DC, badgeText = "dm"),
-    SupportedSite("twitch", "Twitch", "Video", "VODs & Clips", 0xFF9146FF, badgeText = "Tw"),
-    SupportedSite("soundcloud", "SoundCloud", "Audio", "Tracks & Playlists", 0xFFFF5500),
-    SupportedSite("pinterest", "Pinterest", "Social", "Video Pins", 0xFFE60023, badgeText = "P"),
-    SupportedSite("linkedin", "LinkedIn", "Social", "Feed Videos", 0xFF0A66C2, badgeText = "in"),
-    SupportedSite("snapchat", "Snapchat", "Social", "Spotlight Videos", 0xFFFFCC00, badgeText = "S"),
-    SupportedSite("threads", "Threads", "Social", "threads.net", 0xFF1A1A1A, badgeText = "@"),
-    SupportedSite("rumble", "Rumble", "Video", "rumble.com", 0xFF85C742),
-    SupportedSite("bilibili", "Bilibili", "Video", "bilibili.com", 0xFF00A1D6, badgeText = "B"),
-    SupportedSite("vk", "VK Video", "Social", "vk.com / vkvideo.ru", 0xFF0077FF, badgeText = "VK"),
-    SupportedSite("kick", "Kick", "Video", "kick.com VODs & Clips", 0xFF53FC18, badgeText = "K"),
-    SupportedSite("telegram", "Telegram", "Social", "Public t.me Videos", 0xFF26A5E4),
-    SupportedSite("gdrive", "Google Drive", "Files", "Public Drive Links", 0xFF1FA463, 0xFF4285F4),
-    SupportedSite("streamable", "Streamable", "Video", "streamable.com", 0xFF0F90FA),
-    SupportedSite("bandcamp", "Bandcamp", "Audio", "bandcamp.com", 0xFF1DA0C3, badgeText = "bc"),
-    SupportedSite("mixcloud", "Mixcloud", "Audio", "mixcloud.com", 0xFF5000FF, badgeText = "MX"),
-    SupportedSite("loom", "Loom", "Video", "loom.com", 0xFF625DF5, badgeText = "Lm"),
-    SupportedSite("wistia", "Wistia", "Video", "wistia.com", 0xFF54BBFF, badgeText = "W"),
-    SupportedSite("direct_video", "Direct Video", "Files", "MP4, MKV, WEBM, M3U8", 0xFF2E7D32),
-    SupportedSite("direct_file", "Direct Files", "Files", "MP3, PDF, APK, ZIP", 0xFF6D4C41, badgeText = "DL"),
-)
 
 private fun parseQualities(arr: JsonArray?): List<DlQuality> {
     if (arr == null) return emptyList()
@@ -206,54 +143,11 @@ private fun openInAppPlayer(ctx: Context, streamUrl: String, title: String, subt
     ctx.startActivity(i)
 }
 
-private fun enqueuePhoneDownload(ctx: Context, url: String, title: String, ext: String): Long {
-    val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-        ?: throw IllegalStateException("Download manager unavailable")
-    val safe = title.replace(Regex("[^a-zA-Z0-9._\\- ]+"), "_").take(70).ifEmpty { "itachi_video" }
-    val cleanExt = ext.ifEmpty { "mp4" }
-    val fileName = if (safe.endsWith(".$cleanExt", ignoreCase = true)) safe else "$safe.$cleanExt"
-    val req = DownloadManager.Request(Uri.parse(url))
-        .setTitle(title.ifEmpty { fileName })
-        .setDescription("Downloading directly to phone (0 MB server storage)")
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-    return dm.enqueue(req)
-}
-
-private fun pollPhoneDownload(ctx: Context, task: LocalDlTask): LocalDlTask {
-    if (task.dmId <= 0L) return task
-    val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return task
-    val q = DownloadManager.Query().setFilterById(task.dmId)
-    dm.query(q)?.use { c ->
-        if (!c.moveToFirst()) return task
-        val st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-        val dl = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-        val tot = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-        val uriCol = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
-        val localUri = if (uriCol >= 0) c.getString(uriCol) ?: "" else ""
-        val pct = if (tot > 0L) ((dl * 100L) / tot).toInt().coerceIn(0, 100) else task.percent
-        val statusStr = when (st) {
-            DownloadManager.STATUS_SUCCESSFUL -> "completed"
-            DownloadManager.STATUS_FAILED -> "failed"
-            DownloadManager.STATUS_PAUSED -> "paused"
-            else -> "downloading"
-        }
-        return task.copy(
-            status = statusStr,
-            percent = if (statusStr == "completed") 100 else pct,
-            downloadedStr = formatBytes(dl),
-            totalStr = formatBytes(tot),
-            localUri = localUri.ifEmpty { task.localUri },
-            error = if (statusStr == "failed") "Download failed on device. Try Play or Copy URL." else "",
-        )
-    }
-    return task
-}
-
 @Composable
 fun DownloaderPage(activity: BaseActivity) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
 
     // Top 3 header tabs: 0 = Download, 1 = Supported, 2 = Download Status
     var subTab by remember { mutableIntStateOf(0) }
@@ -269,30 +163,26 @@ fun DownloaderPage(activity: BaseActivity) {
     var extractedSite by remember { mutableStateOf("") }
     var extractedStreams by remember { mutableStateOf<List<DlQuality>>(emptyList()) }
 
-    // On-device phone downloads tracked in Status tab
-    val tasks = remember { mutableStateListOf<LocalDlTask>() }
+    // Private in-app downloads (persisted across app restarts, never saved straight to Gallery!)
+    var tasks by remember { mutableStateOf(PrivateDownloads.snapshot(ctx)) }
     var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    var exportingId by remember { mutableStateOf<String?>(null) }
 
     // Supported sites filter
     var siteQuery by remember { mutableStateOf("") }
     var siteCategory by remember { mutableStateOf("All") }
 
-    // Poll Android DownloadManager every 1.5s for live on-device progress (0 server calls!)
-    LaunchedEffect(tasks.size, subTab) {
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { tasks = PrivateDownloads.snapshot(ctx) }
+        PrivateDownloads.addListener(listener)
+        tasks = PrivateDownloads.snapshot(ctx)
+        onDispose { PrivateDownloads.removeListener(listener) }
+    }
+
+    LaunchedEffect(subTab) {
         while (true) {
             nowSec = System.currentTimeMillis() / 1000L
-            for (i in tasks.indices) {
-                val t = tasks[i]
-                if (t.status == "downloading" || t.status == "paused") {
-                    val updated = withContext(Dispatchers.IO) {
-                        try { pollPhoneDownload(ctx, t) } catch (_: Exception) { t }
-                    }
-                    if (updated != t && i < tasks.size && tasks[i].dmId == t.dmId) {
-                        tasks[i] = updated
-                    }
-                }
-            }
-            delay(1500)
+            delay(1000)
         }
     }
 
@@ -354,46 +244,37 @@ fun DownloaderPage(activity: BaseActivity) {
         )
     }
 
-    fun startPhoneDownload(q: DlQuality, title: String, site: String, openStatus: Boolean) {
-        try {
-            val targetUrl = q.saveUrl()
-            val dmId = enqueuePhoneDownload(ctx, targetUrl, title, q.ext)
-            val exp = if (q.expiresAt > 0L) q.expiresAt else (System.currentTimeMillis() / 1000L) + 3600L
-            tasks.add(
-                0,
-                LocalDlTask(
-                    dmId = dmId,
-                    title = title,
-                    site = site,
-                    quality = q.label,
-                    ext = q.ext,
-                    directUrl = q.directUrl.ifEmpty { q.streamUrl },
-                    streamUrl = q.streamUrl.ifEmpty { q.directUrl },
-                    status = "downloading",
-                    percent = 0,
-                    expiresAtSec = exp,
-                ),
-            )
-            if (openStatus) subTab = 2
-            Toast.makeText(ctx, "Downloading directly to phone Downloads!", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(ctx, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
+    fun startPrivateDownload(q: DlQuality, title: String, site: String, openStatus: Boolean) {
+        val exp = if (q.expiresAt > 0L) q.expiresAt else (System.currentTimeMillis() / 1000L) + 3600L
+        PrivateDownloads.startDownload(
+            ctx = ctx,
+            title = title,
+            site = site,
+            quality = q.label,
+            ext = q.ext,
+            directUrl = q.directUrl,
+            streamUrl = q.streamUrl,
+            downloadUrl = q.downloadUrl,
+            expiresAtSec = exp,
+        )
+        if (openStatus) subTab = 2
+        Toast.makeText(ctx, "Downloading privately inside app...", Toast.LENGTH_SHORT).show()
     }
 
     fun runDownloadAndPlayFlow(rawUrl: String) {
         extractAllQualities(rawUrl) { title, site, quals ->
             if (quals.size == 1) {
-                startPhoneDownload(quals[0], title, site, openStatus = true)
+                startPrivateDownload(quals[0], title, site, openStatus = true)
                 return@extractAllQualities
             }
             val names = quals.map { it.label }.toTypedArray()
             val subs = quals.map { q ->
                 val sz = if (q.size.isNotEmpty()) "${q.size} • " else ""
-                "${sz}${q.ext.uppercase()} • Direct to phone (0 MB server)"
+                val fmt = if (q.ext.equals("m3u8", true)) "HLS -> Video" else q.ext.uppercase()
+                "${sz}${fmt} • Private in-app download"
             }.toTypedArray()
             GlassDialog.menu(activity, "Choose Quality", names, subs, 0) { idx ->
-                startPhoneDownload(quals[idx], title, site, openStatus = true)
+                startPrivateDownload(quals[idx], title, site, openStatus = true)
             }
         }
     }
@@ -418,7 +299,7 @@ fun DownloaderPage(activity: BaseActivity) {
             "Choose Action",
             arrayOf("Download & Play Video", "Extract Stream URL"),
             arrayOf(
-                "Downloads straight to phone & plays in app (0 MB server storage)",
+                "Saves privately inside app (Gallery export option in Status)",
                 "Extracts original direct stream URLs instantly to play or copy",
             ),
             0,
@@ -440,11 +321,16 @@ fun DownloaderPage(activity: BaseActivity) {
                 letterSpacing = (-0.8).sp,
             )
             Spacer(Modifier.height(10.dp))
-            val activeCount = tasks.count { it.status == "downloading" || it.status == "paused" }
+            val activeCount = tasks.count { it.status == "downloading" }
+            val savedCount = tasks.count { it.status == "completed" }
             val tabs = listOf(
                 "Download",
                 "Supported",
-                if (activeCount > 0) "Status ($activeCount)" else "Status",
+                when {
+                    activeCount > 0 -> "Status ($activeCount)"
+                    savedCount > 0 -> "Status ($savedCount)"
+                    else -> "Status"
+                },
             )
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -506,7 +392,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    "Free for everyone • Original URL extractor • 0 MB server storage",
+                                    "Free for everyone • Private in-app vault • 0 MB server storage",
                                     color = cs.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(top = 2.dp),
@@ -515,7 +401,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                 OutlinedTextField(
                                     value = urlInput,
                                     onValueChange = { urlInput = it },
-                                    placeholder = { Text("https://youtube.com/... or TikTok, IG, X", fontSize = 13.sp) },
+                                    placeholder = { Text("https://youtube.com/... or TikTok, IG, Pinterest", fontSize = 13.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -639,7 +525,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             buildString {
-                                                append(q.ext.uppercase())
+                                                append(if (q.ext.equals("m3u8", true)) "HLS" else q.ext.uppercase())
                                                 if (q.size.isNotEmpty()) append(" • ${q.size}")
                                             },
                                             color = cs.onSurfaceVariant,
@@ -665,7 +551,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             Text("Copy URL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                         OutlinedButton(
-                                            onClick = { startPhoneDownload(q, extractedTitle, extractedSite, openStatus = true) },
+                                            onClick = { startPrivateDownload(q, extractedTitle, extractedSite, openStatus = true) },
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                             modifier = Modifier.weight(1f),
@@ -682,7 +568,7 @@ fun DownloaderPage(activity: BaseActivity) {
 
             1 -> {
                 // ---------------- 2. SUPPORTED WEBSITES & APPS TAB ----------------
-                val cats = listOf("All", "Video", "Social", "Audio", "Files")
+                val cats = listOf("All", "Video", "Social", "Audio", "TV & News", "Education", "Files")
                 val filtered = SUPPORTED_SITES.filter { s ->
                     (siteCategory == "All" || s.category == siteCategory) &&
                         (siteQuery.isBlank() || s.name.contains(siteQuery, true) || s.domain.contains(siteQuery, true))
@@ -698,7 +584,7 @@ fun DownloaderPage(activity: BaseActivity) {
                         OutlinedTextField(
                             value = siteQuery,
                             onValueChange = { siteQuery = it },
-                            placeholder = { Text("Search 1,000+ supported sites...", fontSize = 13.sp) },
+                            placeholder = { Text("Search ${SUPPORTED_SITES.size} supported sites...", fontSize = 13.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -797,7 +683,7 @@ fun DownloaderPage(activity: BaseActivity) {
             }
 
             else -> {
-                // ---------------- 3. DOWNLOAD STATUS TAB (ON-DEVICE) ----------------
+                // ---------------- 3. DOWNLOAD STATUS & PRIVATE VAULT TAB ----------------
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 130.dp),
@@ -817,13 +703,13 @@ fun DownloaderPage(activity: BaseActivity) {
                                     MIcon(R.drawable.m_download, cs.onSurfaceVariant, 34.dp)
                                     Spacer(Modifier.height(10.dp))
                                     Text(
-                                        "No active downloads yet",
+                                        "No downloads yet",
                                         color = cs.onSurface,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        "Paste a link in the Download tab and choose 'Download & Play Video'. Videos download straight to your phone with 0 MB server storage.",
+                                        "Downloaded videos are saved privately inside the app first. Use 'Save to Gallery' anytime to export them.",
                                         color = cs.onSurfaceVariant,
                                         fontSize = 12.5.sp,
                                         modifier = Modifier.padding(top = 4.dp),
@@ -832,8 +718,9 @@ fun DownloaderPage(activity: BaseActivity) {
                             }
                         }
                     } else {
-                        items(tasks, key = { it.dmId }) { task ->
+                        items(tasks, key = { it.id }) { task ->
                             val rem = (task.expiresAtSec - nowSec).coerceAtLeast(0L)
+                            val isDone = task.status == "completed"
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = cs.surfaceContainerLow,
@@ -850,30 +737,29 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                            val statusBadge = when (task.status) {
+                                                "completed" -> "DOWNLOADED (PRIVATE)" +
+                                                    if (task.totalBytes > 0L) " • ${formatBytes(task.totalBytes)}" else ""
+                                                "downloading" -> "DOWNLOADING" +
+                                                    if (task.expiresAtSec > 0L) " • Stream ${formatExpiry(rem)}" else ""
+                                                else -> task.status.uppercase()
+                                            }
                                             Text(
-                                                "${task.quality} • ${task.status.uppercase()}" +
-                                                    if (task.expiresAtSec > 0L && task.status != "completed") " • Stream ${formatExpiry(rem)}" else "",
-                                                color = if (task.status == "completed") cs.primary else cs.onSurfaceVariant,
+                                                "${task.quality} • $statusBadge",
+                                                color = if (isDone) cs.primary else cs.onSurfaceVariant,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(top = 2.dp),
                                             )
                                         }
                                         TextButton(
-                                            onClick = {
-                                                val id = task.dmId
-                                                tasks.removeAll { it.dmId == id }
-                                                try {
-                                                    val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-                                                    if (task.status != "completed") dm?.remove(id)
-                                                } catch (_: Exception) {}
-                                            },
+                                            onClick = { PrivateDownloads.cancelOrDelete(ctx, task.id) },
                                         ) {
-                                            Text(if (task.status == "downloading") "Cancel" else "Remove", fontSize = 12.sp)
+                                            Text(if (task.status == "downloading") "Cancel" else "Delete", fontSize = 12.sp)
                                         }
                                     }
 
-                                    if (task.status == "downloading" || task.status == "paused") {
+                                    if (task.status == "downloading") {
                                         Spacer(Modifier.height(8.dp))
                                         LinearProgressIndicator(
                                             progress = { (task.percent.coerceIn(0, 100)) / 100f },
@@ -883,8 +769,9 @@ fun DownloaderPage(activity: BaseActivity) {
                                         Text(
                                             buildString {
                                                 append("${task.percent}%")
-                                                if (task.downloadedStr.isNotEmpty()) append(" • ${task.downloadedStr}")
-                                                if (task.totalStr.isNotEmpty()) append(" / ${task.totalStr}")
+                                                if (task.downloadedBytes > 0L) append(" • ${formatBytes(task.downloadedBytes)}")
+                                                if (task.totalBytes > 0L) append(" / ${formatBytes(task.totalBytes)}")
+                                                if (task.detail.isNotEmpty()) append(" • ${task.detail}")
                                             },
                                             color = cs.onSurfaceVariant,
                                             fontSize = 11.5.sp,
@@ -904,26 +791,73 @@ fun DownloaderPage(activity: BaseActivity) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = {
-                                                val playUrl = if (task.status == "completed" && task.localUri.isNotEmpty()) {
-                                                    task.localUri
+                                                val localUri = task.localUriString()
+                                                val playUrl = if (isDone && localUri.isNotEmpty()) {
+                                                    localUri
                                                 } else {
                                                     task.streamUrl.ifEmpty { task.directUrl }
                                                 }
-                                                openInAppPlayer(ctx, playUrl, task.title, "${task.quality} • ${task.site}")
+                                                openInAppPlayer(
+                                                    ctx,
+                                                    playUrl,
+                                                    task.title,
+                                                    if (isDone) "Offline Private • ${task.quality}" else "${task.quality} • ${task.site}",
+                                                )
                                             },
                                             shape = RoundedCornerShape(12.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1.2f),
+                                            modifier = Modifier.weight(1.1f),
                                         ) {
                                             Text("Play Video", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
+                                        if (isDone) {
+                                            OutlinedButton(
+                                                enabled = exportingId != task.id,
+                                                onClick = {
+                                                    exportingId = task.id
+                                                    scope.launch {
+                                                        val res = withContext(Dispatchers.IO) {
+                                                            PrivateDownloads.exportToGallery(ctx, task)
+                                                        }
+                                                        exportingId = null
+                                                        res.onSuccess { path ->
+                                                            Toast.makeText(ctx, "Saved to Gallery: $path", Toast.LENGTH_LONG).show()
+                                                        }.onFailure { err ->
+                                                            Toast.makeText(ctx, "Gallery save failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                modifier = Modifier.weight(1.2f),
+                                            ) {
+                                                Text(
+                                                    if (exportingId == task.id) "Saving..." else "Save to Gallery",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl.ifEmpty { task.streamUrl }) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text("Copy URL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                    if (isDone && task.directUrl.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
                                         OutlinedButton(
-                                            onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl.ifEmpty { task.streamUrl }) },
+                                            onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl) },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Text("Copy URL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Copy Original Stream URL", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -1006,7 +940,7 @@ private fun SiteVectorLogo(site: SupportedSite) {
                     drawPath(p, Color.White)
                 }
             }
-            "gdrive" -> {
+            "googledrive", "gdrive" -> {
                 Canvas(Modifier.size(20.dp)) {
                     val p = Path().apply {
                         moveTo(size.width * 0.50f, size.height * 0.14f)
