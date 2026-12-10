@@ -734,7 +734,7 @@ public class PlayerActivity extends BaseActivity {
                 } else if (bundle != null && "stream".equals(bundle.kind)) {
                     startExo(new Models.PlaySource(Api.baseUrl() + "/media/" + lectureId + "/video", Api.authHeaders()));
                 } else {
-                    loadDefaultPlayer();
+                    showPlayerError("HD stream is preparing on the server. Tap Try again in a few seconds.", true);
                 }
             }
             @Override public void onError(Api.ApiException e) {
@@ -773,10 +773,11 @@ public class PlayerActivity extends BaseActivity {
     // ---------- Player 2: Multi-quality HD Stream ExoPlayer + Auto-Refresh ----------
     private MediaSource buildStreamMediaSource(Models.StreamOption opt, String audioUrl) {
         DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this, streamHttpFactory);
-        ProgressiveMediaSource.Factory pf = new ProgressiveMediaSource.Factory(dsf);
-        MediaSource videoSrc = pf.createMediaSource(MediaItem.fromUri(opt.url));
-        if ("video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()) {
-            MediaSource audioSrc = pf.createMediaSource(MediaItem.fromUri(audioUrl));
+        DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
+        MediaSource videoSrc = dmf.createMediaSource(MediaItem.fromUri(opt.url));
+        if ("video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()
+                && !opt.url.toLowerCase().contains(".m3u8")) {
+            MediaSource audioSrc = dmf.createMediaSource(MediaItem.fromUri(audioUrl));
             return new MergingMediaSource(true, videoSrc, audioSrc);
         }
         return videoSrc;
@@ -890,6 +891,8 @@ public class PlayerActivity extends BaseActivity {
         PlayerView pv = new PlayerView(this);
         pv.setPlayer(player);
         pv.setUseController(false);
+        pv.setControllerAutoShow(false);
+        pv.hideController();
         pv.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
         pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
