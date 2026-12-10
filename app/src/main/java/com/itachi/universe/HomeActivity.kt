@@ -3,7 +3,21 @@ package com.itachi.universe
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.LinearLayout
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -48,7 +62,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.google.gson.JsonObject
 import com.itachi.universe.ui.DisplayFont
@@ -375,30 +388,131 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private fun decodeAboutPhoto(dataUri: String): Bitmap? {
+        if (!dataUri.startsWith("data:")) return null
+        return try {
+            val comma = dataUri.indexOf(',')
+            if (comma < 0) return null
+            val raw = Base64.decode(dataUri.substring(comma + 1), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(raw, 0, raw.size)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     @Composable
     private fun AboutPage() {
         val cs = MaterialTheme.colorScheme
         Page {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                item { Text("About Developer", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 16.dp)) }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    val doc = aboutDoc
-                    val err = aboutError
-                    when {
-                        doc != null -> AndroidView(
-                            factory = { c ->
-                                LinearLayout(c).also { box ->
-                                    box.orientation = LinearLayout.VERTICAL
-                                    AboutUi.render(this@HomeActivity, box, doc)
+                    Text(
+                        "About Developer", color = cs.onSurface, fontSize = 32.sp,
+                        fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
+                        letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+                val doc = aboutDoc
+                val err = aboutError
+                when {
+                    doc != null -> {
+                        val name = Models.str(doc, "name")
+                        val tagline = Models.str(doc, "tagline")
+                        val photo = Models.str(doc, "photo")
+                        val sections = if (doc.has("sections") && doc.get("sections").isJsonArray) {
+                            doc.getAsJsonArray("sections").map { it.asJsonObject }
+                        } else emptyList()
+
+                        if (name.isNotEmpty() || tagline.isNotEmpty() || photo.isNotEmpty()) {
+                            item(key = "about-head") {
+                                val bmp = remember(photo) { decodeAboutPhoto(photo) }
+                                val shape = RoundedCornerShape(26.dp)
+                                Column(
+                                    Modifier.fillMaxWidth().cardSurface(shape).padding(20.dp),
+                                    horizontalAlignment = if (bmp != null) Alignment.CenterHorizontally else Alignment.Start,
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bmp.asImageBitmap(), null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(108.dp).clip(CircleShape).border(2.dp, cs.primary, CircleShape),
+                                        )
+                                        Spacer(Modifier.height(14.dp))
+                                    }
+                                    if (name.isNotEmpty()) {
+                                        Text(
+                                            name, color = cs.onSurface, fontSize = 22.sp,
+                                            fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont,
+                                            textAlign = if (bmp != null) TextAlign.Center else TextAlign.Start,
+                                        )
+                                    }
+                                    if (tagline.isNotEmpty()) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            tagline, color = cs.onSurfaceVariant, fontSize = 15.sp,
+                                            textAlign = if (bmp != null) TextAlign.Center else TextAlign.Start,
+                                        )
+                                    }
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        err != null -> Column {
+                            }
+                        }
+
+                        if (sections.isEmpty() && name.isEmpty() && tagline.isEmpty() && photo.isEmpty()) {
+                            item(key = "about-empty") {
+                                Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                                    Text("Nothing here yet.", color = cs.onSurfaceVariant, fontSize = 14.sp)
+                                }
+                            }
+                        }
+
+                        sections.forEachIndexed { idx, s ->
+                            item(key = "about-sec-$idx") {
+                                val heading = Models.str(s, "heading")
+                                val body = Models.str(s, "body")
+                                val links = if (s.has("links") && s.get("links").isJsonArray) {
+                                    s.getAsJsonArray("links").map { it.asJsonObject }
+                                } else emptyList()
+                                val shape = RoundedCornerShape(24.dp)
+                                Column(Modifier.fillMaxWidth().cardSurface(shape).padding(18.dp)) {
+                                    if (heading.isNotEmpty()) {
+                                        Text(heading, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
+                                    }
+                                    if (body.isNotEmpty()) {
+                                        if (heading.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                                        SelectionContainer {
+                                            Text(body, color = cs.onSurfaceVariant, fontSize = 15.sp, lineHeight = 22.sp)
+                                        }
+                                    }
+                                    links.forEach { l ->
+                                        val url = Models.str(l, "url")
+                                        val label = Models.str(l, "label")
+                                        Spacer(Modifier.height(10.dp))
+                                        Button(
+                                            onClick = {
+                                                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                                catch (_: Exception) { toast("Could not open this link.") }
+                                            },
+                                            shape = RoundedCornerShape(22.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                                        ) {
+                                            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    err != null -> item(key = "about-err") {
+                        Column {
                             Text(err, color = cs.onSurfaceVariant, fontSize = 14.sp)
                             TextButton({ loadAbout() }) { Text("Try again") }
                         }
-                        else -> CircularProgressIndicator()
+                    }
+                    else -> item(key = "about-load") {
+                        Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cs.primary)
+                        }
                     }
                 }
             }
