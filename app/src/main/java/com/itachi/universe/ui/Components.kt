@@ -4,8 +4,13 @@ import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +55,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itachi.universe.Thumbs
+
+/** Smooth, lag-free GPU press bounce (never triggers relayout). */
+fun Modifier.springClick(onClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "press",
+    )
+    this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = src, indication = null, onClick = onClick)
+}
 
 /** A thin outline so cards stay visible on any background (most needed in light mode). */
 @Composable
@@ -134,7 +153,7 @@ fun FolderCard(
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
     if (thumbV.isNotEmpty()) {
-        Column(modifier.fillMaxWidth().cardLook(shape).clickable(onClick = onClick).padding(6.dp)) {
+        Column(modifier.fillMaxWidth().springClick(onClick).cardLook(shape).padding(6.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(22.dp))) {
                 FolderImage(kind, id, thumbV, Modifier.fillMaxSize())
                 if (flag != null) {
@@ -152,7 +171,7 @@ fun FolderCard(
         }
     } else {
         Row(
-            modifier.fillMaxWidth().cardLook(shape).clickable(onClick = onClick).padding(12.dp),
+            modifier.fillMaxWidth().springClick(onClick).cardLook(shape).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {

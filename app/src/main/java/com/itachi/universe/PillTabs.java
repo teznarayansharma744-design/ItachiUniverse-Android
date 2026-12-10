@@ -1,19 +1,17 @@
-package com.itachi.universe;
+package com.itachi.universe
 
-import android.animation.ArgbEvaluator;
-import android.animation.ValueAnimator;
-import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 
 /**
- * Tab bar where the chosen tab grows into a coloured pill (icon + name) while the tab you left
- * folds back into a plain icon, all in one spring-driven motion.
+ * Material 3 solid-red segmented pill tabs with smooth, snappy spring animation.
  */
 public class PillTabs extends LinearLayout {
     public interface OnSelect { void on(int index); }
@@ -38,11 +36,17 @@ public class PillTabs extends LinearLayout {
         super(c);
         this.icons = icons;
         this.cb = cb;
+        boolean dark = UI.dark(c);
+        int red = dark ? 0xFFE53950 : 0xFFC8102E;
+        int surfaceHigh = dark ? 0xFF1D1B1C : 0xFFFFFFFF;
+        int border = dark ? 0x8C3A3436 : 0xFFCDBDBF;
+        int dimColor = dark ? 0xFFB7ADAF : 0xFF51474A;
+
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        int p = UI.dp(c, 6);
+        int p = UI.dp(c, 5);
         setPadding(p, p, p, p);
-        setBackground(new GlassDrawable(c, UI.dp(c, 26), 0, 1f));
+        setBackground(UI.box(surfaceHigh, UI.dp(c, 24), border, Math.max(1, UI.dp(c, 1))));
         tabs = new Tab[labels.length];
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
@@ -52,12 +56,12 @@ public class PillTabs extends LinearLayout {
             t.box.setOrientation(HORIZONTAL);
             t.box.setPadding(UI.dp(c, 8), UI.dp(c, 10), UI.dp(c, 8), UI.dp(c, 10));
             t.pill = new GradientDrawable();
-            t.pill.setColor(UI.TEAL);
+            t.pill.setColor(red);
             t.pill.setCornerRadius(UI.dp(c, 20));
             t.pill.setAlpha(0);
             t.box.setBackground(t.pill);
-            t.icon = UI.iconView(c, icons[i], 22, UI.dim(c));
-            t.box.addView(t.icon, UI.lp(UI.dp(c, 22), UI.dp(c, 22)));
+            t.icon = UI.iconView(c, icons[i], 20, dimColor);
+            t.box.addView(t.icon, UI.lp(UI.dp(c, 20), UI.dp(c, 20)));
             t.label = UI.tv(c, labels[i], 13, true, Color.WHITE);
             t.label.setSingleLine(true);
             t.label.setPadding(UI.dp(c, 6), 0, 0, 0);
@@ -74,7 +78,6 @@ public class PillTabs extends LinearLayout {
 
     public int getSelected() { return selected; }
 
-    /** Moves the pill to tab [i]; the old tab folds up while the new one grows. */
     public void select(int i, boolean animate) {
         if (i < 0 || i >= tabs.length || i == selected) return;
         int old = selected;
@@ -87,14 +90,14 @@ public class PillTabs extends LinearLayout {
             Tab t = tabs[k];
             if (t.anim != null) t.anim.cancel();
             t.anim = ValueAnimator.ofFloat(t.f, to);
-            t.anim.setDuration(k == i ? 520 : 320);
+            t.anim.setDuration(k == i ? 280 : 200);
             t.anim.setInterpolator(k == i ? Motion.SPRING : Motion.SMOOTH);
             t.anim.addUpdateListener(a -> setF(kk, (float) a.getAnimatedValue()));
             t.anim.start();
         }
         if (animate) {
-            tabs[i].box.setScaleX(0.9f);
-            tabs[i].box.animate().scaleX(1f).setDuration(420).setInterpolator(Motion.SPRING).start();
+            tabs[i].box.setScaleX(0.94f);
+            tabs[i].box.animate().scaleX(1f).setDuration(260).setInterpolator(Motion.SPRING).withLayer().start();
         }
     }
 
@@ -109,8 +112,9 @@ public class PillTabs extends LinearLayout {
         t.label.setLayoutParams(lp);
         t.label.setAlpha(s * s);
         ((LinearLayout.LayoutParams) t.box.getLayoutParams()).weight = 1f + 0.9f * f;
-        int col = (int) argb.evaluate(s, UI.dim(getContext()), Color.WHITE);
-        t.icon.setImageDrawable(UI.icon(getContext(), icons[k], 22, col));
+        int dimColor = UI.dark(getContext()) ? 0xFFB7ADAF : 0xFF51474A;
+        int col = (int) argb.evaluate(s, dimColor, Color.WHITE);
+        t.icon.setImageDrawable(UI.icon(getContext(), icons[k], 20, col));
         t.box.requestLayout();
     }
 }

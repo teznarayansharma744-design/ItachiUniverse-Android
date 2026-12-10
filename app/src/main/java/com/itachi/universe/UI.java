@@ -40,9 +40,9 @@ public final class UI {
         return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
     }
-    public static int bg(Context c) { return dark(c) ? 0xFF0A0204 : 0xFFFBE9EB; }
-    public static int text(Context c) { return dark(c) ? Color.WHITE : 0xFF2A1014; }
-    public static int dim(Context c) { return dark(c) ? 0xB8FFFFFF : 0xFF6B4A50; }
+    public static int bg(Context c) { return dark(c) ? 0xFF0B0B0C : 0xFFF3ECEC; }
+    public static int text(Context c) { return dark(c) ? 0xFFECE7E8 : 0xFF1F1A1B; }
+    public static int dim(Context c) { return dark(c) ? 0xFFB7ADAF : 0xFF51474A; }
     public static int fill(Context c) { return dark(c) ? 0x14FFFFFF : 0x8CFFFFFF; }
     public static int border(Context c) { return dark(c) ? 0x2EFFFFFF : 0xE6FFFFFF; }
 

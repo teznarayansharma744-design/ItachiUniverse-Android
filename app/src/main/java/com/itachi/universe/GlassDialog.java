@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
@@ -19,11 +20,13 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.core.content.res.ResourcesCompat;
+
 import java.util.function.IntConsumer;
 
 /**
- * Pop-ups with a frosted-glass look: the screen behind is blurred (Android 12+) and dimmed, the card
- * is translucent with a bright rim, and it springs in and out. Same builder calls as AlertDialog.
+ * Material 3 solid-red frosted-glass pop-ups with lag-free GPU spring animations.
+ * Sets window blur once (no per-frame WindowManager IPC) so opening/closing stays silky smooth.
  */
 public class GlassDialog extends Dialog {
     private final Content spec;
@@ -31,7 +34,17 @@ public class GlassDialog extends Dialog {
     private View anchor;
     private boolean closing;
     private final java.util.ArrayList<View> rows = new java.util.ArrayList<>();
-    private android.animation.ValueAnimator veil;
+
+    private static Typeface displayFont;
+
+    private static Typeface displayTypeface(Context c) {
+        if (displayFont == null) {
+            try { displayFont = ResourcesCompat.getFont(c.getApplicationContext(), R.font.inter_display_bold); }
+            catch (Exception ignored) {}
+            if (displayFont == null) displayFont = UI.font(c, 2);
+        }
+        return displayFont;
+    }
 
     private static final class Content {
         CharSequence title, message;
@@ -60,12 +73,10 @@ public class GlassDialog extends Dialog {
         public GlassDialog show() { GlassDialog d = create(); d.show(); return d; }
     }
 
-    /** A small glass menu (replaces PopupMenu). */
     public static void menu(Context ctx, String title, String[] items, IntConsumer onPick) {
         menu(ctx, title, items, -1, onPick);
     }
 
-    /** Same, with a check mark on the item that is currently selected. */
     public static void menu(Context ctx, String title, String[] items, int checked, IntConsumer onPick) {
         Content c = new Content();
         c.checked = checked;
@@ -75,37 +86,10 @@ public class GlassDialog extends Dialog {
         new GlassDialog(ctx, c).show();
     }
 
-    /** Pop-up menu that grows out of the tapped button (like the three-dot menus in HyperOS / Telegram). */
     public static void menu(Context ctx, View anchor, String title, String[] items, IntConsumer onPick) {
         Content c = new Content();
         c.title = title; c.items = items; c.onItem = onPick; c.anchor = anchor;
         new GlassDialog(ctx, c).show();
-    }
-
-    /** Dim + blur behind the pop-up fade in and out with the card instead of jumping. */
-    private void veil(boolean in, Runnable end) {
-        Window w = getWindow();
-        if (w == null) return;
-        final float dimMax = UI.dark(getContext()) ? 0.42f : 0.28f;
-        final int blurMax = UI.dp(getContext(), 22);
-        if (veil != null) veil.cancel();
-        veil = android.animation.ValueAnimator.ofFloat(in ? 0f : 1f, in ? 1f : 0f);
-        veil.setDuration(in ? 420 : 220);
-        veil.addUpdateListener(a -> {
-            float f = (float) a.getAnimatedValue();
-            try {
-                w.setDimAmount(dimMax * f);
-                if (Build.VERSION.SDK_INT >= 31) {
-                    WindowManager.LayoutParams lp = w.getAttributes();
-                    lp.setBlurBehindRadius(Math.max(1, Math.round(blurMax * f)));
-                    w.setAttributes(lp);
-                }
-            } catch (Exception ignored) {}
-        });
-        if (end != null) veil.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) { end.run(); }
-        });
-        veil.start();
     }
 
     private GlassDialog(Context ctx, Content spec) {
@@ -119,32 +103,34 @@ public class GlassDialog extends Dialog {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Context c = getContext();
+        boolean dark = UI.dark(c);
         Window w = getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            w.setDimAmount(0f);
+            w.setDimAmount(dark ? 0.48f : 0.30f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            if (Build.VERSION.SDK_INT >= 31) {  // the real frosted glass: blur everything behind the pop-up
+            // Set blur once (no per-frame WindowManager IPC) when live glass is enabled.
+            if (Build.VERSION.SDK_INT >= 31 && LiquidFx.enabled(c)) {
                 w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
                 WindowManager.LayoutParams lp = w.getAttributes();
-                lp.setBlurBehindRadius(1);
+                lp.setBlurBehindRadius(UI.dp(c, 18));
                 w.setAttributes(lp);
             }
         }
 
         FrameLayout root = new FrameLayout(c);
         root.setOnClickListener(v -> { if (spec.cancelable) cancel(); });
-        int margin = UI.dp(c, 28);
+        int margin = UI.dp(c, 24);
         root.setPadding(margin, margin, margin, margin);
 
         card = buildCard(c);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
                 Math.min(UI.dp(c, 360), c.getResources().getDisplayMetrics().widthPixels - 2 * margin),
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        card.setClickable(true);  // taps on the card must not close the dialog
+        card.setClickable(true);
         anchor = spec.anchor;
-        if (anchor != null) {   // sit next to the button, on the side with more room
+        if (anchor != null) {
             int[] loc = new int[2];
             anchor.getLocationOnScreen(loc);
             int sw = c.getResources().getDisplayMetrics().widthPixels;
@@ -154,7 +140,7 @@ public class GlassDialog extends Dialog {
             boolean right = loc[0] + anchor.getWidth() / 2 > sw / 2;
             cp.gravity = Gravity.TOP | (right ? Gravity.END : Gravity.START);
             int side = UI.dp(c, 12);
-            if (right) cp.rightMargin = Math.max(side, sw - (loc[0] + anchor.getWidth()) );
+            if (right) cp.rightMargin = Math.max(side, sw - (loc[0] + anchor.getWidth()));
             else cp.leftMargin = Math.max(side, loc[0]);
             cp.topMargin = Math.min(Math.max(UI.dp(c, 8), loc[1] + anchor.getHeight() - UI.dp(c, 6)), sh - UI.dp(c, 220));
         }
@@ -162,10 +148,9 @@ public class GlassDialog extends Dialog {
         setContentView(root);
 
         card.setAlpha(0f);
-        veil(true, null);
         if (anchor != null) {
-            card.setScaleX(0.25f);
-            card.setScaleY(0.25f);
+            card.setScaleX(0.82f);
+            card.setScaleY(0.82f);
             card.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                 @Override public void onLayoutChange(View v, int l, int t, int r, int bt, int ol, int ot, int or, int ob) {
                     v.removeOnLayoutChangeListener(this);
@@ -175,58 +160,67 @@ public class GlassDialog extends Dialog {
                     ((View) v.getParent()).getLocationOnScreen(rl);
                     v.setPivotX(Math.max(0, Math.min(v.getWidth(), loc[0] + anchor.getWidth() / 2f - rl[0] - v.getLeft())));
                     v.setPivotY(Math.max(0, Math.min(v.getHeight(), loc[1] + anchor.getHeight() / 2f - rl[1] - v.getTop())));
-                    v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(Motion.SPRING).start();
-                    stagger(180);
+                    v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Motion.SPRING).withLayer().start();
+                    stagger(60);
                 }
             });
         } else {
-            card.setScaleX(0.86f);
-            card.setScaleY(0.86f);
-            card.setTranslationY(UI.dp(c, 26));
-            card.post(() -> { card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(460).setInterpolator(Motion.SPRING).start(); stagger(120); });
+            card.setScaleX(0.92f);
+            card.setScaleY(0.92f);
+            card.setTranslationY(UI.dp(c, 16));
+            card.post(() -> {
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(280).setInterpolator(Motion.SPRING).withLayer().start();
+                stagger(50);
+            });
         }
     }
 
-    /** Menu rows slide in one after another. */
     private void stagger(int startDelay) {
-        float lift = UI.dp(getContext(), 10);
-        for (int i = 0; i < rows.size() && i < 10; i++) {
+        float lift = UI.dp(getContext(), 6);
+        for (int i = 0; i < rows.size() && i < 8; i++) {
             View r = rows.get(i);
             r.setAlpha(0f);
             r.setTranslationY(lift);
-            r.animate().alpha(1f).translationY(0f).setStartDelay(startDelay + i * 38L).setDuration(380)
-                    .setInterpolator(Motion.SMOOTH).start();
+            r.animate().alpha(1f).translationY(0f).setStartDelay(startDelay + i * 20L).setDuration(220)
+                    .setInterpolator(Motion.SMOOTH).withLayer().start();
         }
     }
 
     private View buildCard(Context c) {
         boolean dark = UI.dark(c);
+        int primary = dark ? 0xFFE53950 : 0xFFC8102E;
+        int primaryContainer = dark ? 0xFF4A0D16 : 0xFFFFDAD9;
+        int onPrimaryContainer = dark ? 0xFFFFD9DC : 0xFF410006;
+        int surfaceHigh = dark ? 0xFF262324 : 0xFFF3ECEC;
+        int text = dark ? 0xFFECE7E8 : 0xFF1F1A1B;
+        int dim = dark ? 0xFFB7ADAF : 0xFF51474A;
+
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = UI.dp(c, 22);
-        col.setPadding(pad, pad, pad, UI.dp(c, 16));
+        col.setPadding(pad, pad, pad, UI.dp(c, 18));
 
         float r = UI.dp(c, 28);
         GradientDrawable base = new GradientDrawable();
-        base.setColor(dark ? 0xCC1E0A10 : 0xCCFFF4F5);   // dense enough to read on phones without blur
+        base.setColor(dark ? 0xEB161516 : 0xF5FFFFFF);
         base.setCornerRadius(r);
         GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0x3CFFFFFF, 0x08FFFFFF} : new int[]{0x99FFFFFF, 0x22FFFFFF});
+                dark ? new int[]{0x28FFFFFF, 0x05FFFFFF} : new int[]{0x66FFFFFF, 0x10FFFFFF});
         sheen.setCornerRadius(r);
-        sheen.setStroke(Math.max(1, UI.dp(c, 1)), dark ? 0x4DFFFFFF : 0xCCFFFFFF);  // bright glass rim
+        sheen.setStroke(Math.max(1, UI.dp(c, 1)), dark ? 0x45FFFFFF : 0x26000000);
         col.setBackground(new LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen}));
-        col.setElevation(UI.dp(c, 18));
+        col.setElevation(UI.dp(c, 16));
 
-        int text = UI.text(c), dim = UI.dim(c);
         if (spec.title != null && spec.title.length() > 0) {
-            TextView t = UI.tv(c, spec.title.toString(), 19, true, text);
+            TextView t = UI.tv(c, spec.title.toString(), 20, true, text);
+            t.setTypeface(displayTypeface(c));
             col.addView(t, UI.matchWrap());
             col.addView(UI.space(c, 8));
         }
         if (spec.message != null && spec.message.length() > 0) {
-            TextView m = UI.tv(c, spec.message.toString(), 15, false, dim);
-            m.setLineSpacing(0, 1.12f);
+            TextView m = UI.tv(c, spec.message.toString(), 14.5f, false, dim);
+            m.setLineSpacing(0, 1.18f);
             ScrollView sv = new ScrollView(c);
             sv.addView(m);
             final int maxMsgH = (int) (c.getResources().getDisplayMetrics().heightPixels * 0.34f);
@@ -247,21 +241,21 @@ public class GlassDialog extends Dialog {
             sv.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
                 if (sv.getHeight() > maxH) { ViewGroup.LayoutParams lp = sv.getLayoutParams(); lp.height = maxH; sv.setLayoutParams(lp); }
             });
-            // negative margins of the old AlertDialog view padding are kept by the view itself
         }
         if (spec.items != null) {
-            // the list scrolls, so every item stays reachable in landscape where the screen is short
             LinearLayout itemsCol = new LinearLayout(c);
             itemsCol.setOrientation(LinearLayout.VERTICAL);
             for (int i = 0; i < spec.items.length; i++) {
                 final int idx = i;
                 boolean danger = spec.items[i].toLowerCase().startsWith("delete") || spec.items[i].toLowerCase().startsWith("revoke");
+                boolean sel = idx == spec.checked;
                 LinearLayout row = new LinearLayout(c);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.addView(UI.tv(c, spec.items[i], 16, true, danger ? 0xFFFF6B7A : text), new LinearLayout.LayoutParams(0, -2, 1f));
-                if (idx == spec.checked) row.addView(UI.iconView(c, R.drawable.ic_check, 18, UI.TEAL));
+                int rowText = danger ? primary : (sel ? onPrimaryContainer : text);
+                row.addView(UI.tv(c, spec.items[i], 15, true, rowText), new LinearLayout.LayoutParams(0, -2, 1f));
+                if (sel) row.addView(UI.iconView(c, R.drawable.ic_check, 18, primary));
                 row.setPadding(UI.dp(c, 16), UI.dp(c, 13), UI.dp(c, 14), UI.dp(c, 13));
-                row.setBackground(idx == spec.checked ? new GlassDrawable(c, UI.dp(c, 16), 0, 2f) : UI.box(dark ? 0x14FFFFFF : 0x12000000, UI.dp(c, 16), 0, 0));
+                row.setBackground(UI.box(sel ? primaryContainer : surfaceHigh, UI.dp(c, 18), sel ? primary : 0, sel ? UI.dp(c, 1) : 0));
                 row.setOnClickListener(v -> { dismiss(); if (spec.onItem != null) spec.onItem.accept(idx); });
                 Motion.press(row);
                 LinearLayout.LayoutParams lp = UI.matchWrap();
@@ -279,20 +273,18 @@ public class GlassDialog extends Dialog {
                 if (isv.getHeight() > maxItemsH && lp.height != maxItemsH) { lp.height = maxItemsH; isv.setLayoutParams(lp); }
             });
             col.addView(isv, new LinearLayout.LayoutParams(-1, -2));
-            // scroll to the selected item so it is visible when the list opens
             if (spec.checked > 0) isv.post(() -> {
-                View sel = itemsCol.getChildAt(spec.checked);
-                if (sel != null) isv.scrollTo(0, Math.max(0, sel.getTop() - UI.dp(c, 40)));
+                View selView = itemsCol.getChildAt(spec.checked);
+                if (selView != null) isv.scrollTo(0, Math.max(0, selView.getTop() - UI.dp(c, 40)));
             });
         }
 
-        // buttons: a row for one or two, a stack for three
         int n = (spec.posText != null ? 1 : 0) + (spec.negText != null ? 1 : 0) + (spec.neuText != null ? 1 : 0);
         if (n > 0) {
             LinearLayout bar = new LinearLayout(c);
             final boolean stack = n == 3 && c.getResources().getDisplayMetrics().heightPixels > c.getResources().getDisplayMetrics().widthPixels;
             bar.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            if (stack) {  // stacked: the main action on top
+            if (stack) {
                 addButton(c, bar, spec.posText, spec.pos, DialogInterface.BUTTON_POSITIVE, true, true);
                 addButton(c, bar, spec.negText, spec.neg, DialogInterface.BUTTON_NEGATIVE, false, true);
                 addButton(c, bar, spec.neuText, spec.neu, DialogInterface.BUTTON_NEUTRAL, false, true);
@@ -302,7 +294,7 @@ public class GlassDialog extends Dialog {
                 if (spec.posText != null) addButton(c, bar, spec.posText, spec.pos, DialogInterface.BUTTON_POSITIVE, true, false);
             }
             LinearLayout.LayoutParams bp = UI.matchWrap();
-            bp.topMargin = UI.dp(c, 14);
+            bp.topMargin = UI.dp(c, 16);
             col.addView(bar, bp);
         } else if (spec.items == null) {
             col.addView(UI.space(c, 6));
@@ -312,18 +304,18 @@ public class GlassDialog extends Dialog {
 
     private void addButton(Context c, LinearLayout bar, CharSequence label, DialogInterface.OnClickListener l, int which, boolean primary, boolean stack) {
         boolean dark = UI.dark(c);
-        TextView b = UI.tv(c, label.toString(), 15, true, primary ? Color.WHITE : UI.text(c));
+        int red = dark ? 0xFFE53950 : 0xFFC8102E;
+        int neutralBg = dark ? 0xFF262324 : 0xFFE6D9DA;
+        int neutralText = dark ? 0xFFECE7E8 : 0xFF1F1A1B;
+
+        TextView b = UI.tv(c, label.toString(), 15, true, primary ? Color.WHITE : neutralText);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(UI.dp(c, 12), UI.dp(c, 13), UI.dp(c, 12), UI.dp(c, 13));
-        GradientDrawable bg;
-        if (primary) {
-            bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{UI.INDIGO, UI.TEAL});
-        } else {
-            bg = new GradientDrawable();
-            bg.setColor(dark ? 0x1FFFFFFF : 0x14000000);
-        }
-        bg.setCornerRadius(UI.dp(c, 16));
+        b.setPadding(UI.dp(c, 14), UI.dp(c, 13), UI.dp(c, 14), UI.dp(c, 13));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(primary ? red : neutralBg);
+        bg.setCornerRadius(UI.dp(c, 26));
         b.setBackground(bg);
+        b.setForeground(UI.rippleOver(c, UI.dp(c, 26)));
         b.setOnClickListener(v -> {
             dismiss();
             if (l != null) l.onClick(this, which);
@@ -346,10 +338,10 @@ public class GlassDialog extends Dialog {
             return;
         }
         closing = true;
-        veil(false, null);
-        float to = anchor != null ? 0.3f : 0.92f;
-        card.animate().alpha(0f).scaleX(to).scaleY(to).setDuration(anchor != null ? 220 : 190)
+        float to = anchor != null ? 0.85f : 0.94f;
+        card.animate().alpha(0f).scaleX(to).scaleY(to).setDuration(160)
                 .setInterpolator(new android.view.animation.AccelerateInterpolator(1.2f))
+                .withLayer()
                 .withEndAction(() -> { try { super.dismiss(); } catch (Exception ignored) {} }).start();
     }
 }

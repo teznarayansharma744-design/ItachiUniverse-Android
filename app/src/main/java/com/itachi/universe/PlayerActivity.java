@@ -129,6 +129,51 @@ public class PlayerActivity extends BaseActivity {
         handler.postDelayed(mover, 15000);
     }
 
+
+    // ---------- Material 3 solid red palette helpers ----------
+    private int m3Primary() { return UI.dark(this) ? 0xFFE53950 : 0xFFC8102E; }
+    private int m3PrimaryContainer() { return UI.dark(this) ? 0xFF4A0D16 : 0xFFFFDAD9; }
+    private int m3OnPrimaryContainer() { return UI.dark(this) ? 0xFFFFD9DC : 0xFF410006; }
+    private int m3Card() { return UI.dark(this) ? 0xFF1D1B1C : 0xFFFFFFFF; }
+    private int m3Border() { return UI.dark(this) ? 0x8C3A3436 : 0xFFCDBDBF; }
+    private int m3ChipBg() { return UI.dark(this) ? 0xFF262324 : 0xFFE6D9DA; }
+
+    private android.graphics.Typeface displayFont() {
+        try {
+            android.graphics.Typeface tf = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_display_bold);
+            if (tf != null) return tf;
+        } catch (Exception ignored) {}
+        return UI.font(this, 2);
+    }
+
+    private LinearLayout m3CardBox(float radiusDp, int padDp, boolean highlighted, View.OnClickListener click) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(UI.dp(this, padDp), UI.dp(this, padDp), UI.dp(this, padDp), UI.dp(this, padDp));
+        l.setBackground(UI.box(highlighted ? m3PrimaryContainer() : m3Card(), UI.dp(this, radiusDp),
+                highlighted ? m3Primary() : m3Border(), Math.max(1, UI.dp(this, 1))));
+        if (!UI.dark(this)) l.setElevation(UI.dp(this, 2));
+        if (click != null) {
+            l.setForeground(UI.rippleOver(this, UI.dp(this, radiusDp)));
+            l.setClickable(true);
+            l.setOnClickListener(click);
+            Motion.press(l);
+        }
+        return l;
+    }
+
+    private TextView m3RedPill(int iconRes, String label, View.OnClickListener click) {
+        TextView t = UI.tv(this, label, 14, true, Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(UI.dp(this, 16), UI.dp(this, 12), UI.dp(this, 16), UI.dp(this, 12));
+        t.setBackground(UI.box(m3Primary(), UI.dp(this, 24), 0, 0));
+        t.setForeground(UI.rippleOver(this, UI.dp(this, 24)));
+        if (iconRes != 0) UI.withIcon(t, iconRes, 17);
+        t.setOnClickListener(click);
+        Motion.press(t);
+        return t;
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -156,6 +201,7 @@ public class PlayerActivity extends BaseActivity {
 
         rootCol = new LinearLayout(this);
         rootCol.setOrientation(LinearLayout.VERTICAL);
+        rootCol.setBackgroundColor(UI.bg(this));
 
         videoHolder = new FrameLayout(this);
         videoHolder.setBackgroundColor(Color.BLACK);
@@ -163,10 +209,16 @@ public class PlayerActivity extends BaseActivity {
 
         info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(UI.dp(this, 20), UI.dp(this, 14), UI.dp(this, 20), 0);
-        info.addView(UI.tv(this, subtitle, 12, true, UI.TEAL));
-        info.addView(UI.space(this, 4));
+        info.setPadding(UI.dp(this, 18), UI.dp(this, 14), UI.dp(this, 18), 0);
+        if (!subtitle.isEmpty()) {
+            TextView sub = UI.tv(this, subtitle, 11, true, m3OnPrimaryContainer());
+            sub.setBackground(UI.box(m3PrimaryContainer(), UI.dp(this, 50), 0, 0));
+            sub.setPadding(UI.dp(this, 10), UI.dp(this, 4), UI.dp(this, 10), UI.dp(this, 4));
+            info.addView(sub, new LinearLayout.LayoutParams(-2, -2));
+            info.addView(UI.space(this, 6));
+        }
         titleView = UI.tv(this, title, 20, true, UI.text(this));
+        titleView.setTypeface(displayFont());
         info.addView(titleView);
         rootCol.addView(info, UI.matchWrap());
 
@@ -175,11 +227,17 @@ public class PlayerActivity extends BaseActivity {
         drawerHandle = new LinearLayout(this);
         drawerHandle.setOrientation(LinearLayout.HORIZONTAL);
         drawerHandle.setGravity(Gravity.CENTER_VERTICAL);
-        drawerHandle.setPadding(UI.dp(this, 16), UI.dp(this, 12), UI.dp(this, 14), UI.dp(this, 12));
-        drawerHandle.setBackground(new GlassDrawable(this, UI.dp(this, 18), 0, 1f));
-        drawerHandle.addView(UI.iconView(this, R.drawable.ic_playlist, 20, UI.TEAL), UI.lp(UI.dp(this, 20), UI.dp(this, 20)));
+        drawerHandle.setPadding(UI.dp(this, 12), UI.dp(this, 10), UI.dp(this, 14), UI.dp(this, 10));
+        drawerHandle.setBackground(UI.box(m3Card(), UI.dp(this, 22), m3Border(), Math.max(1, UI.dp(this, 1))));
+        drawerHandle.setForeground(UI.rippleOver(this, UI.dp(this, 22)));
+        if (!UI.dark(this)) drawerHandle.setElevation(UI.dp(this, 2));
+        FrameLayout iconTile = new FrameLayout(this);
+        iconTile.setBackground(UI.box(m3Primary(), UI.dp(this, 18), 0, 0));
+        iconTile.addView(UI.iconView(this, R.drawable.ic_playlist, 18, Color.WHITE),
+                new FrameLayout.LayoutParams(UI.dp(this, 18), UI.dp(this, 18), Gravity.CENTER));
+        drawerHandle.addView(iconTile, UI.lp(UI.dp(this, 36), UI.dp(this, 36)));
         drawerLabel = UI.tv(this, "", 14, true, UI.text(this));
-        drawerLabel.setPadding(UI.dp(this, 10), 0, 0, 0);
+        drawerLabel.setPadding(UI.dp(this, 12), 0, 0, 0);
         drawerHandle.addView(drawerLabel, new LinearLayout.LayoutParams(0, -2, 1f));
         drawerChevron = UI.iconView(this, R.drawable.ic_down, 20, UI.dim(this));
         drawerHandle.addView(drawerChevron, UI.lp(UI.dp(this, 20), UI.dp(this, 20)));
@@ -285,8 +343,8 @@ public class PlayerActivity extends BaseActivity {
         if (tab == T_PDF) shown = pdfPanel;
         if (shown != null) {
             shown.setAlpha(0f);
-            shown.setTranslationY(UI.dp(this, 12));
-            shown.animate().alpha(1f).translationY(0f).setDuration(340).setInterpolator(Motion.SMOOTH).start();
+            shown.setTranslationY(UI.dp(this, 10));
+            shown.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Motion.SMOOTH).withLayer().start();
         }
     }
 
@@ -314,15 +372,15 @@ public class PlayerActivity extends BaseActivity {
 
     private void setDrawer(boolean open) {
         drawerOpen = open;
-        drawerChevron.animate().rotation(open ? 180f : 0f).setDuration(320).setInterpolator(Motion.SPRING).start();
+        drawerChevron.animate().rotation(open ? 180f : 0f).setDuration(260).setInterpolator(Motion.SPRING).withLayer().start();
         if (open) {
             drawerBody.setVisibility(View.VISIBLE);
             drawerBody.setAlpha(0f);
-            drawerBody.setTranslationY(UI.dp(this, 28));
-            drawerBody.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(Motion.SMOOTH).start();
+            drawerBody.setTranslationY(UI.dp(this, 18));
+            drawerBody.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(Motion.SMOOTH).withLayer().start();
             if (tab == T_PDF) showTab();   // the PDF page loads only once it is actually opened
         } else {
-            drawerBody.animate().alpha(0f).translationY(UI.dp(this, 20)).setDuration(220)
+            drawerBody.animate().alpha(0f).translationY(UI.dp(this, 14)).setDuration(180).withLayer()
                     .withEndAction(() -> { if (!drawerOpen) drawerBody.setVisibility(View.GONE); }).start();
         }
     }
@@ -342,12 +400,13 @@ public class PlayerActivity extends BaseActivity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(new GlassDrawable(this, UI.dp(this, 22), 0, 1.4f));
+        card.setBackground(UI.box(0xEB161516, UI.dp(this, 24), 0x45FFFFFF, Math.max(1, UI.dp(this, 1))));
         card.setPadding(UI.dp(this, 14), UI.dp(this, 14), UI.dp(this, 14), UI.dp(this, 10));
         card.setClickable(true);
-        TextView head = UI.tv(this, "Playlist", 16, true, UI.text(this));
+        TextView head = UI.tv(this, "Playlist", 17, true, 0xFFECE7E8);
+        head.setTypeface(displayFont());
         card.addView(head);
-        if (!subtitle.isEmpty()) card.addView(UI.tv(this, subtitle, 11, true, UI.TEAL));
+        if (!subtitle.isEmpty()) card.addView(UI.tv(this, subtitle, 11, true, 0xFFE53950));
         card.addView(UI.space(this, 8));
 
         LinearLayout list = new LinearLayout(this);
@@ -401,9 +460,9 @@ public class PlayerActivity extends BaseActivity {
         videoHolder.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
         scrim.setAlpha(0f);
-        scrim.animate().alpha(1f).setDuration(260).start();
+        scrim.animate().alpha(1f).setDuration(200).withLayer().start();
         card.setTranslationX(w);
-        card.animate().translationX(0f).setDuration(420).setInterpolator(Motion.SMOOTH).start();
+        card.animate().translationX(0f).setDuration(260).setInterpolator(Motion.SMOOTH).withLayer().start();
         final View cur = current;
         if (cur != null) sv.post(() -> sv.scrollTo(0, Math.max(0, cur.getTop() - UI.dp(this, 40))));
     }
@@ -435,8 +494,7 @@ public class PlayerActivity extends BaseActivity {
         for (int k = 0; k < ids.length; k++) {
             final int at = k;
             boolean now = k == index;
-            LinearLayout row = UI.card(this, 16, 12, now ? new int[]{(UI.TEAL & 0x00FFFFFF) | 0x59000000} : null,
-                    v -> { if (at != index) switchTo(at); });
+            LinearLayout row = m3CardBox(20, 12, now, v -> { if (at != index) switchTo(at); });
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             if (now) row.addView(UI.iconView(this, R.drawable.ic_play, 18, UI.TEAL), UI.lp(UI.dp(this, 30), UI.dp(this, 18)));
@@ -465,7 +523,7 @@ public class PlayerActivity extends BaseActivity {
 
     private void renderBookmarks() {
         markCol.removeAllViews();
-        markCol.addView(UI.iconPill(this, R.drawable.ic_bookmark, "Bookmark this moment", v -> addBookmark()), UI.matchWrap());
+        markCol.addView(m3RedPill(R.drawable.ic_bookmark, "Bookmark this moment", v -> addBookmark()), UI.matchWrap());
         markCol.addView(UI.space(this, 12));
         List<Bookmarks.Mark> marks = Bookmarks.list(this, lectureId);
         if (marks.isEmpty()) {
@@ -478,7 +536,7 @@ public class PlayerActivity extends BaseActivity {
         for (int k = 0; k < marks.size(); k++) {
             final int at = k;
             final Bookmarks.Mark m = marks.get(k);
-            LinearLayout row = UI.card(this, 16, 12, null, v -> {
+            LinearLayout row = m3CardBox(20, 12, false, v -> {
                 if (ytControls == null) { toast("The video is still loading."); return; }
                 ytControls.seekToSeconds(m.t);
             });
@@ -565,36 +623,47 @@ public class PlayerActivity extends BaseActivity {
         if (!autoNext() || next >= ids.length || lockedAt(next) || nextOverlay != null) return;
 
         nextOverlay = new FrameLayout(this);
-        nextOverlay.setBackgroundColor(0xCC000000);
+        nextOverlay.setBackgroundColor(0xB3000000);
         nextOverlay.setClickable(true);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.setPadding(UI.dp(this, 20), UI.dp(this, 8), UI.dp(this, 20), UI.dp(this, 8));
-        TextView up = UI.tv(this, "UP NEXT", 11, true, UI.TEAL);
+        col.setPadding(UI.dp(this, 20), UI.dp(this, 16), UI.dp(this, 20), UI.dp(this, 16));
+        col.setBackground(UI.box(0xEB161516, UI.dp(this, 24), 0x45FFFFFF, Math.max(1, UI.dp(this, 1))));
+        TextView up = UI.tv(this, "UP NEXT", 11, true, 0xFFE53950);
         up.setGravity(Gravity.CENTER);
         col.addView(up);
-        TextView nt = UI.tv(this, titles[next], 17, true, Color.WHITE);
+        TextView nt = UI.tv(this, titles[next], 17, true, 0xFFECE7E8);
+        nt.setTypeface(displayFont());
         nt.setGravity(Gravity.CENTER);
         nt.setMaxLines(2);
         col.addView(nt);
         countdown = 5;
-        countdownText = UI.tv(this, "", 13, false, 0xCCFFFFFF);
+        countdownText = UI.tv(this, "", 13, false, 0xFFB7ADAF);
         countdownText.setGravity(Gravity.CENTER);
         col.addView(countdownText);
         updateCountdown();
         LinearLayout btns = new LinearLayout(this);
         btns.setGravity(Gravity.CENTER);
-        TextView cancel = UI.pillButton(this, "Cancel", v -> cancelAutoNext());
-        TextView now = UI.iconPill(this, R.drawable.ic_play, "Play now", v -> switchTo(index + 1));
+        TextView cancel = UI.tv(this, "Cancel", 14, true, 0xFFECE7E8);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(UI.dp(this, 14), UI.dp(this, 11), UI.dp(this, 14), UI.dp(this, 11));
+        cancel.setBackground(UI.box(0xFF262324, UI.dp(this, 24), 0, 0));
+        cancel.setOnClickListener(v -> cancelAutoNext());
+        Motion.press(cancel);
+        TextView now = m3RedPill(R.drawable.ic_play, "Play now", v -> switchTo(index + 1));
         btns.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1f));
         btns.addView(UI.space(this, 1), UI.lp(UI.dp(this, 10), 1));
         btns.addView(now, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
         bp.topMargin = UI.dp(this, 12);
         col.addView(btns, bp);
-        nextOverlay.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(
+                Math.min(UI.dp(this, 320), getResources().getDisplayMetrics().widthPixels - UI.dp(this, 36)), -2, Gravity.CENTER);
+        nextOverlay.addView(col, op);
+        nextOverlay.setAlpha(0f);
         videoHolder.addView(nextOverlay, new FrameLayout.LayoutParams(-1, -1));
+        nextOverlay.animate().alpha(1f).setDuration(220).withLayer().start();
         handler.postDelayed(ticker, 1000);
     }
 

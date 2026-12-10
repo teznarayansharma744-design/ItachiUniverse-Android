@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.MIcon
+import androidx.compose.animation.animateColorAsState
 import com.itachi.universe.ui.outlined
+import com.itachi.universe.ui.springClick
 
 /** Bumps whenever a download changes, so the cards redraw their ring. Call start/stop from onStart/onStop. */
 class DlTick {
@@ -88,7 +90,7 @@ private fun LectureThumb(l: Models.Lecture, locked: Boolean, modifier: Modifier)
 private fun RoundAction(onClick: () -> Unit, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.size(42.dp).clip(CircleShape).background(cs.surfaceContainerHighest).clickable(onClick = onClick),
+        Modifier.size(42.dp).springClick(onClick).clip(CircleShape).background(cs.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -97,7 +99,7 @@ private fun RoundAction(onClick: () -> Unit, content: @Composable () -> Unit) {
 private fun PlayButton(text: String, icon: Int, onClick: () -> Unit, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(cs.primary).clickable(onClick = onClick),
+        modifier.height(42.dp).springClick(onClick).clip(RoundedCornerShape(21.dp)).background(cs.primary),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
         MIcon(icon, cs.onPrimary, 18.dp)
@@ -218,12 +220,13 @@ fun SegmentTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, mo
     Row(modifier.fillMaxWidth().clip(shape).background(cs.surfaceContainerHigh).outlined(shape).padding(5.dp)) {
         labels.forEachIndexed { i, t ->
             val sel = i == selected
+            val bg by animateColorAsState(if (sel) cs.primary else Color.Transparent, label = "segBg")
+            val fg by animateColorAsState(if (sel) cs.onPrimary else cs.onSurfaceVariant, label = "segFg")
             Box(
-                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
-                    .background(if (sel) cs.primary else Color.Transparent).clickable { onSelect(i) },
+                Modifier.weight(1f).height(40.dp).springClick { onSelect(i) }.clip(RoundedCornerShape(20.dp)).background(bg),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(t, color = if (sel) cs.onPrimary else cs.onSurfaceVariant, fontSize = 13.sp,
+                Text(t, color = fg, fontSize = 13.sp,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
             }
         }

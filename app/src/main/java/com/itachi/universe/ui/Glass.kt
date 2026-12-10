@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Real glass for Compose. Whatever is drawn with [backdropSource] is recorded into a layer; a [glass] surface
  * then draws that layer behind itself, blurred (Android 12+) and bent at the rim like a lens (Android 13+).
- * The glass surface must be a sibling of the source, not inside it.
+ * Path, Brush and RenderEffect are cached per size to keep scrolling 100% allocation-free and lag-free.
  */
 @Stable
 class Backdrop(val layer: GraphicsLayer) {
@@ -56,16 +56,26 @@ fun rememberBackdrop(): Backdrop {
 fun Modifier.backdropSource(b: Backdrop): Modifier = this
     .onGloballyPositioned { b.origin = it.positionInRoot() }
     .drawWithContent {
-        b.layer.record(size.let { IntSize(it.width.toInt(), it.height.toInt()) }) {
-            this@drawWithContent.drawContent()
+        val w = size.width.toInt()
+        val h = size.height.toInt()
+        if (w > 0 && h > 0) {
+            b.layer.record(IntSize(w, h)) {
+                this@drawWithContent.drawContent()
+            }
+            drawLayer(b.layer)
+        } else {
+            drawContent()
         }
-        drawLayer(b.layer)
     }
 
 private class GlassCache {
     var w = -1
     var h = -1
+    var r = -1f
+    var rimColor = Color.Unspecified
     var effect: RenderEffect? = null
+    var clipPath: Path? = null
+    var rimBrush: Brush? = null
 }
 
 @RequiresApi(31)
@@ -140,31 +150,42 @@ fun Modifier.glass(
             val w = size.width.toInt()
             val h = size.height.toInt()
             val round = CornerRadius(r)
+            if (cache.w != w || cache.h != h || cache.r != r) {
+                cache.clipPath = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r, r)) }
+                if (live && w > 0 && h > 0) {
+                    cache.effect = buildEffect(w, h, r, density)
+                }
+                cache.w = w
+                cache.h = h
+                cache.r = r
+            }
+            if (cache.rimColor != rim || cache.rimBrush == null) {
+                cache.rimBrush = Brush.linearGradient(
+                    listOf(rim, rim.copy(alpha = rim.alpha * 0.25f), rim.copy(alpha = rim.alpha * 0.5f)),
+                )
+                cache.rimColor = rim
+            }
             if (live && w > 0 && h > 0) {
                 val off = pos - backdrop.origin
                 layer.record(IntSize(w, h)) {
                     translate(-off.x, -off.y) { drawLayer(backdrop.layer) }
                 }
-                if (cache.w != w || cache.h != h) {
-                    cache.effect = buildEffect(w, h, r, density)
-                    cache.w = w
-                    cache.h = h
-                }
                 layer.renderEffect = cache.effect
-                val path = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r, r)) }
-                clipPath(path) { drawLayer(layer) }
+                cache.clipPath?.let { p -> clipPath(p) { drawLayer(layer) } }
                 drawRoundRect(veil, cornerRadius = round)
             } else {
                 drawRoundRect(fallback, cornerRadius = round)
             }
             val sw = 1.dp.toPx()
-            drawRoundRect(
-                brush = Brush.linearGradient(listOf(rim, rim.copy(alpha = rim.alpha * 0.25f), rim.copy(alpha = rim.alpha * 0.5f))),
-                topLeft = Offset(sw / 2, sw / 2),
-                size = Size(size.width - sw, size.height - sw),
-                cornerRadius = CornerRadius((r - sw / 2).coerceAtLeast(0f)),
-                style = Stroke(sw),
-            )
+            cache.rimBrush?.let { brush ->
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(sw / 2, sw / 2),
+                    size = Size(size.width - sw, size.height - sw),
+                    cornerRadius = CornerRadius((r - sw / 2).coerceAtLeast(0f)),
+                    style = Stroke(sw),
+                )
+            }
             drawContent()
         }
 }

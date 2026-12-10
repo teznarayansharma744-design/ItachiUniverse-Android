@@ -55,7 +55,7 @@ fun GlassHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(cs.primary).clickable(onClick = onBack),
+            Modifier.size(44.dp).springClick(onBack).clip(CircleShape).background(cs.primary),
             contentAlignment = Alignment.Center,
         ) { MIcon(R.drawable.m_arrow_left, cs.onPrimary, 24.dp) }
         Column(Modifier.padding(start = 12.dp)) {
