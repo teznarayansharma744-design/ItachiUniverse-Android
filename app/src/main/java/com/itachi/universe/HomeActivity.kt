@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.google.gson.JsonObject
+import com.itachi.universe.ui.AccentPresets
+import com.itachi.universe.ui.accentForKey
 import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.FolderCard
 import com.itachi.universe.ui.GlassNavBar
