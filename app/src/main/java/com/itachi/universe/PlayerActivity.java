@@ -703,7 +703,10 @@ public class PlayerActivity extends BaseActivity {
         videoHolder.addView(spin, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         if (directPlayUrl != null && !directPlayUrl.isEmpty()) {
             videoHolder.removeAllViews();
-            startExo(new Models.PlaySource(directPlayUrl, java.util.Collections.emptyMap()));
+            java.util.Map<String, String> hdrs = directPlayUrl.contains("googlevideo.com")
+                    ? java.util.Collections.singletonMap("User-Agent", YouTubeExtractor.ANDROID_UA)
+                    : java.util.Collections.emptyMap();
+            startExo(new Models.PlaySource(directPlayUrl, hdrs));
             return;
         }
         if (lectureId >= 0 && Downloads.has(this, lectureId)) {  // saved on this phone: plays with no internet
@@ -996,7 +999,11 @@ public class PlayerActivity extends BaseActivity {
         ytControls.setNeighbours(index > 0, index < ids.length - 1, () -> switchTo(index - 1), () -> switchTo(index + 1));
         ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        player.setMediaItem(MediaItem.fromUri(src.url));
+        MediaItem.Builder mib = new MediaItem.Builder().setUri(src.url);
+        if (src.url != null && src.url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
+            mib.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+        }
+        player.setMediaItem(mib.build());
         float from = Progress.resume(this, lectureId);
         if (from > 0) {
             player.seekTo((long) (from * 1000));

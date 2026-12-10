@@ -265,7 +265,8 @@ object PrivateDownloads {
                 connectTimeout = timeoutMs
                 readTimeout = 35000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", CHROME_UA)
+                val ua = if (current.contains("googlevideo.com", ignoreCase = true)) YouTubeExtractor.ANDROID_UA else CHROME_UA
+                setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "*/*")
             }
             val code = conn.responseCode
@@ -366,10 +367,12 @@ object PrivateDownloads {
         cancel: AtomicBoolean,
     ) {
         var currentBase = baseUrl
-        var lines = playlistText.lines()
+        var lines = playlistText.trimStart('\uFEFF').lines()
 
-        // If master playlist (#EXT-X-STREAM-INF), pick the highest-bandwidth variant playlist
-        if (lines.any { it.startsWith("#EXT-X-STREAM-INF") }) {
+        // Unwrap up to 3 levels of master playlists (#EXT-X-STREAM-INF) picking highest bandwidth
+        var depth = 0
+        while (depth < 3 && lines.any { it.trim().startsWith("#EXT-X-STREAM-INF") }) {
+            depth++
             var bestBw = -1L
             var bestUri: String? = null
             var pendingBw = 0L
@@ -386,16 +389,15 @@ object PrivateDownloads {
                     pendingBw = 0L
                 }
             }
-            if (bestUri != null) {
-                val vConn = openConn(bestUri)
-                val vText = try {
-                    vConn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-                } finally {
-                    vConn.disconnect()
-                }
-                currentBase = vConn.url.toString()
-                lines = vText.lines()
+            if (bestUri == null) break
+            val vConn = openConn(bestUri)
+            val vText = try {
+                vConn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            } finally {
+                vConn.disconnect()
             }
+            currentBase = vConn.url.toString()
+            lines = vText.trimStart('\uFEFF').lines()
         }
 
         // Collect optional EXT-X-MAP init segment (for fMP4 HLS) + all media segments
