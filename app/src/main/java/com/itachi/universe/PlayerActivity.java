@@ -28,7 +28,12 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 import androidx.media3.ui.PlayerView;
 
 import com.arknox.youtube.YouTubePlayerListener;
@@ -85,6 +90,12 @@ public class PlayerActivity extends BaseActivity {
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private TextView watermark;
     private boolean resumed = false;
+    private String playerMode = "default";
+    private Models.StreamBundle currentStreamBundle;
+    private int currentStreamIdx = 0;
+    private DefaultHttpDataSource.Factory streamHttpFactory;
+    private boolean streamRefreshing = false;
+    private final Runnable streamRefreshTask = this::refreshStreamsBeforeExpiry;
     private float lastSavedAt = -100f;
 
     @Override protected boolean secure() { return true; }
@@ -183,6 +194,8 @@ public class PlayerActivity extends BaseActivity {
         if (title == null) title = "";
         if (subtitle == null) subtitle = "";
         hasPdf = getIntent().getBooleanExtra("pdf", false);
+        String pm = getIntent().getStringExtra("player_mode");
+        if (pm != null && !pm.isEmpty()) playerMode = pm;
 
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
@@ -670,38 +683,242 @@ public class PlayerActivity extends BaseActivity {
     // ---------- loading ----------
     private void load() {
         resumed = false;
+        streamRefreshing = false;
+        currentStreamBundle = null;
         handler.removeCallbacks(saver);
+        handler.removeCallbacks(streamRefreshTask);
         if (player != null) { player.release(); player = null; }
         if (yt != null) { yt.release(); yt = null; }
         ytControls = null;
         panel = null;
         videoHolder.removeAllViews();
-        videoHolder.addView(new ProgressBar(this), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        ProgressBar spin = new ProgressBar(this);
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(m3Primary()));
+        videoHolder.addView(spin, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         if (Downloads.has(this, lectureId)) {  // saved on this phone: plays with no internet
             videoHolder.removeAllViews();
             startExo(new Models.PlaySource(android.net.Uri.fromFile(Downloads.file(this, lectureId)).toString(), java.util.Collections.emptyMap()));
             return;
         }
+        if ("stream".equals(playerMode)) {
+            loadStreamPlayer();
+            return;
+        }
+        loadDefaultPlayer();
+    }
+
+    private void loadDefaultPlayer() {
         run(() -> Api.playSource(lectureId, "video"), new Api.Callback<Models.PlaySource>() {
             @Override public void onSuccess(Models.PlaySource src) {
                 videoHolder.removeAllViews();
-                String yt = MediaLinks.youtubeId(src.url);
-                if (yt != null) startYoutube(yt);
+                String ytId = MediaLinks.youtubeId(src.url);
+                if (ytId != null) startYoutube(ytId);
                 else startExo(src);
             }
             @Override public void onError(Api.ApiException e) {
-                videoHolder.removeAllViews();
-                LinearLayout box = new LinearLayout(PlayerActivity.this);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setGravity(Gravity.CENTER);
-                TextView msg = UI.tv(PlayerActivity.this, e.getMessage(), 14, false, Color.WHITE);
-                msg.setGravity(Gravity.CENTER);
-                msg.setPadding(UI.dp(PlayerActivity.this, 24), 0, UI.dp(PlayerActivity.this, 24), 0);
-                box.addView(msg);
-                box.addView(UI.textButton(PlayerActivity.this, "Try again", v -> load()));
-                videoHolder.addView(box, new FrameLayout.LayoutParams(-1, -1));
+                showPlayerError(e.getMessage(), false);
             }
         });
+    }
+
+    private void loadStreamPlayer() {
+        final int targetId = lectureId;
+        run(() -> Api.playStreams(targetId, false), new Api.Callback<Models.StreamBundle>() {
+            @Override public void onSuccess(Models.StreamBundle bundle) {
+                if (targetId != lectureId) return;
+                videoHolder.removeAllViews();
+                if (bundle != null && bundle.streams != null && !bundle.streams.isEmpty()) {
+                    startStreamExo(bundle);
+                } else if (bundle != null && "direct".equals(bundle.kind) && !bundle.url.isEmpty()) {
+                    startExo(new Models.PlaySource(bundle.url, java.util.Collections.emptyMap()));
+                } else if (bundle != null && "stream".equals(bundle.kind)) {
+                    startExo(new Models.PlaySource(Api.baseUrl() + "/media/" + lectureId + "/video", Api.authHeaders()));
+                } else {
+                    loadDefaultPlayer();
+                }
+            }
+            @Override public void onError(Api.ApiException e) {
+                if (targetId != lectureId) return;
+                showPlayerError(e.getMessage(), true);
+            }
+        });
+    }
+
+    private void showPlayerError(String message, boolean offerPlayer1Fallback) {
+        videoHolder.removeAllViews();
+        LinearLayout box = new LinearLayout(PlayerActivity.this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        TextView msg = UI.tv(PlayerActivity.this, message == null ? "Could not load video." : message, 14, false, Color.WHITE);
+        msg.setGravity(Gravity.CENTER);
+        msg.setPadding(UI.dp(PlayerActivity.this, 24), 0, UI.dp(PlayerActivity.this, 24), UI.dp(PlayerActivity.this, 12));
+        box.addView(msg);
+        LinearLayout actions = new LinearLayout(PlayerActivity.this);
+        actions.setGravity(Gravity.CENTER);
+        actions.addView(m3RedPill(0, "Try again", v -> load()));
+        if (offerPlayer1Fallback) {
+            actions.addView(UI.space(PlayerActivity.this, 1), UI.lp(UI.dp(PlayerActivity.this, 10), 1));
+            TextView sw = UI.tv(PlayerActivity.this, "Use Player 1", 14, true, Color.WHITE);
+            sw.setGravity(Gravity.CENTER);
+            sw.setPadding(UI.dp(PlayerActivity.this, 16), UI.dp(PlayerActivity.this, 12), UI.dp(PlayerActivity.this, 16), UI.dp(PlayerActivity.this, 12));
+            sw.setBackground(UI.box(0xFF262324, UI.dp(PlayerActivity.this, 24), 0x40FFFFFF, UI.dp(PlayerActivity.this, 1)));
+            sw.setOnClickListener(v -> { playerMode = "default"; load(); });
+            Motion.press(sw);
+            actions.addView(sw);
+        }
+        box.addView(actions);
+        videoHolder.addView(box, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    // ---------- Player 2: Multi-quality HD Stream ExoPlayer + Auto-Refresh ----------
+    private MediaSource buildStreamMediaSource(Models.StreamOption opt, String audioUrl) {
+        DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this, streamHttpFactory);
+        ProgressiveMediaSource.Factory pf = new ProgressiveMediaSource.Factory(dsf);
+        MediaSource videoSrc = pf.createMediaSource(MediaItem.fromUri(opt.url));
+        if ("video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()) {
+            MediaSource audioSrc = pf.createMediaSource(MediaItem.fromUri(audioUrl));
+            return new MergingMediaSource(true, videoSrc, audioSrc);
+        }
+        return videoSrc;
+    }
+
+    private int pickDefaultStreamIndex(List<Models.StreamOption> list) {
+        // Prefer 720p for crisp instant start; otherwise highest <= 720p, else first item.
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).height == 720) return i;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).height > 0 && list.get(i).height <= 720) return i;
+        }
+        return 0;
+    }
+
+    private int findMatchingHeightIndex(List<Models.StreamOption> list, int targetHeight) {
+        if (targetHeight <= 0) return pickDefaultStreamIndex(list);
+        int bestIdx = 0;
+        int bestDiff = Integer.MAX_VALUE;
+        for (int i = 0; i < list.size(); i++) {
+            int diff = Math.abs(list.get(i).height - targetHeight);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private void bindStreamQualitiesToControls(Models.StreamBundle bundle, int selectedIdx) {
+        if (ytControls == null || bundle == null || bundle.streams == null) return;
+        int n = bundle.streams.size();
+        String[] labels = new String[n];
+        String[] subs = new String[n];
+        String[] shorts = new String[n];
+        for (int i = 0; i < n; i++) {
+            Models.StreamOption o = bundle.streams.get(i);
+            labels[i] = o.displayTitle();
+            subs[i] = o.displaySubtitle();
+            shorts[i] = o.label.isEmpty() ? "HD" : o.label;
+        }
+        ytControls.setStreamQualities(labels, subs, shorts, selectedIdx, idx -> {
+            if (player == null || currentStreamBundle == null || idx < 0 || idx >= currentStreamBundle.streams.size()) return;
+            currentStreamIdx = idx;
+            Models.StreamOption picked = currentStreamBundle.streams.get(idx);
+            long posMs = Math.max(0L, player.getCurrentPosition());
+            boolean playNow = player.getPlayWhenReady();
+            player.setMediaSource(buildStreamMediaSource(picked, currentStreamBundle.audioUrl), posMs);
+            player.prepare();
+            player.setPlayWhenReady(playNow);
+        });
+    }
+
+    private void scheduleStreamRefresh(long expiresAtMs) {
+        handler.removeCallbacks(streamRefreshTask);
+        if (expiresAtMs <= 0L) return;
+        // Auto-refresh 1 minute (60s) before expiry so URLs never expire mid-playback
+        long delayMs = (expiresAtMs - 60_000L) - System.currentTimeMillis();
+        if (delayMs < 15_000L) delayMs = 15_000L;
+        handler.postDelayed(streamRefreshTask, delayMs);
+    }
+
+    private void refreshStreamsBeforeExpiry() {
+        if (!alive() || player == null || currentStreamBundle == null || streamRefreshing) return;
+        streamRefreshing = true;
+        final int targetId = lectureId;
+        final int targetHeight = (currentStreamIdx >= 0 && currentStreamIdx < currentStreamBundle.streams.size())
+                ? currentStreamBundle.streams.get(currentStreamIdx).height : 720;
+
+        run(() -> Api.playStreams(targetId, true), new Api.Callback<Models.StreamBundle>() {
+            @Override public void onSuccess(Models.StreamBundle fresh) {
+                streamRefreshing = false;
+                if (!alive() || targetId != lectureId || player == null || fresh == null || fresh.streams.isEmpty()) return;
+                currentStreamBundle = fresh;
+                currentStreamIdx = findMatchingHeightIndex(fresh.streams, targetHeight);
+                Models.StreamOption opt = fresh.streams.get(currentStreamIdx);
+                long posMs = Math.max(0L, player.getCurrentPosition());
+                boolean playNow = player.getPlayWhenReady();
+                player.setMediaSource(buildStreamMediaSource(opt, fresh.audioUrl), posMs);
+                player.prepare();
+                player.setPlayWhenReady(playNow);
+                bindStreamQualitiesToControls(fresh, currentStreamIdx);
+                scheduleStreamRefresh(fresh.expiresAtMs);
+            }
+            @Override public void onError(Api.ApiException e) {
+                streamRefreshing = false;
+                if (alive() && targetId == lectureId && player != null) {
+                    handler.postDelayed(streamRefreshTask, 20_000L);
+                }
+            }
+        });
+    }
+
+    private void startStreamExo(Models.StreamBundle bundle) {
+        currentStreamBundle = bundle;
+        currentStreamIdx = pickDefaultStreamIndex(bundle.streams);
+        streamHttpFactory = new DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+        player = new ExoPlayer.Builder(this).build();
+        player.addListener(new Player.Listener() {
+            @Override public void onPlayerError(PlaybackException error) {
+                // Safety net: if a stream URL expired early or returned 403, refresh immediately
+                if (currentStreamBundle != null && !streamRefreshing) {
+                    refreshStreamsBeforeExpiry();
+                }
+            }
+        });
+
+        PlayerView pv = new PlayerView(this);
+        pv.setPlayer(player);
+        pv.setUseController(false);
+        pv.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        pv.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
+        videoHolder.addView(pv, new FrameLayout.LayoutParams(-1, -1));
+
+        ytControls = new YtControls(this, player, pv, title, new YtControls.Host() {
+            @Override public boolean isFullscreen() { return fullscreen || landscape(); }
+            @Override public void toggleFullscreen() { setFullscreen(!(fullscreen || landscape())); }
+            @Override public void onBack() { getOnBackPressedDispatcher().onBackPressed(); }
+        });
+        videoHolder.addView(ytControls, new FrameLayout.LayoutParams(-1, -1));
+        ytControls.setOnEnded(this::onVideoEnded);
+        ytControls.setNeighbours(index > 0, index < ids.length - 1, () -> switchTo(index - 1), () -> switchTo(index + 1));
+        ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
+        bindStreamQualitiesToControls(bundle, currentStreamIdx);
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Models.StreamOption initial = bundle.streams.get(currentStreamIdx);
+        float from = Progress.resume(this, lectureId);
+        if (from > 0) {
+            player.setMediaSource(buildStreamMediaSource(initial, bundle.audioUrl), (long) (from * 1000));
+            toast("Resuming from " + Progress.clock(from));
+        } else {
+            player.setMediaSource(buildStreamMediaSource(initial, bundle.audioUrl));
+        }
+        player.prepare();
+        player.setPlayWhenReady(true);
+        handler.postDelayed(saver, 5000);
+        scheduleStreamRefresh(bundle.expiresAtMs);
+        addWatermark();
     }
 
     // ---------- ExoPlayer ----------

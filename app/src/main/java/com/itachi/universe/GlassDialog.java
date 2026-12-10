@@ -53,6 +53,7 @@ public class GlassDialog extends Dialog {
         DialogInterface.OnClickListener pos, neg, neu;
         boolean cancelable = true;
         String[] items;
+        String[] subtitles;
         IntConsumer onItem;
         int checked = -1;
         View anchor;
@@ -78,10 +79,15 @@ public class GlassDialog extends Dialog {
     }
 
     public static void menu(Context ctx, String title, String[] items, int checked, IntConsumer onPick) {
+        menu(ctx, title, items, null, checked, onPick);
+    }
+
+    public static void menu(Context ctx, String title, String[] items, String[] subtitles, int checked, IntConsumer onPick) {
         Content c = new Content();
         c.checked = checked;
         c.title = title;
         c.items = items;
+        c.subtitles = subtitles;
         c.onItem = onPick;
         new GlassDialog(ctx, c).show();
     }
@@ -178,11 +184,11 @@ public class GlassDialog extends Dialog {
 
     private void stagger(int startDelay) {
         float lift = UI.dp(getContext(), 6);
-        for (int i = 0; i < rows.size() && i < 8; i++) {
+        for (int i = 0; i < rows.size(); i++) {
             View r = rows.get(i);
             r.setAlpha(0f);
             r.setTranslationY(lift);
-            r.animate().alpha(1f).translationY(0f).setStartDelay(startDelay + i * 20L).setDuration(220)
+            r.animate().alpha(1f).translationY(0f).setStartDelay(startDelay + Math.min(i, 8) * 18L).setDuration(220)
                     .setInterpolator(Motion.SMOOTH).withLayer().start();
         }
     }
@@ -252,10 +258,35 @@ public class GlassDialog extends Dialog {
                 LinearLayout row = new LinearLayout(c);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 int rowText = danger ? primary : (sel ? onPrimaryContainer : text);
-                row.addView(UI.tv(c, spec.items[i], 15, true, rowText), new LinearLayout.LayoutParams(0, -2, 1f));
-                if (sel) row.addView(UI.iconView(c, R.drawable.ic_check, 18, primary));
+                LinearLayout textCol = new LinearLayout(c);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                TextView titleTv = UI.tv(c, spec.items[i], 15, true, rowText);
+                textCol.addView(titleTv, UI.matchWrap());
+                if (spec.subtitles != null && i < spec.subtitles.length && spec.subtitles[i] != null && !spec.subtitles[i].isEmpty()) {
+                    TextView subTv = UI.tv(c, spec.subtitles[i], 12, false, sel ? rowText : dim);
+                    subTv.setAlpha(sel ? 0.88f : 1f);
+                    LinearLayout.LayoutParams subLp = UI.matchWrap();
+                    subLp.topMargin = UI.dp(c, 2);
+                    textCol.addView(subTv, subLp);
+                }
+                row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+                if (spec.checked >= 0) {
+                    FrameLayout badge = new FrameLayout(c);
+                    int bSize = UI.dp(c, 22);
+                    if (sel) {
+                        badge.setBackground(UI.box(primary, bSize, 0, 0));
+                        android.widget.ImageView ck = UI.iconView(c, R.drawable.ic_check, 14, Color.WHITE);
+                        badge.addView(ck, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+                    } else {
+                        badge.setBackground(UI.box(Color.TRANSPARENT, bSize, dark ? 0x55ECE7E8 : 0x451F1A1B, UI.dp(c, 1.5f)));
+                    }
+                    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(bSize, bSize);
+                    bLp.leftMargin = UI.dp(c, 12);
+                    row.addView(badge, bLp);
+                }
                 row.setPadding(UI.dp(c, 16), UI.dp(c, 13), UI.dp(c, 14), UI.dp(c, 13));
-                row.setBackground(UI.box(sel ? primaryContainer : surfaceHigh, UI.dp(c, 18), sel ? primary : 0, sel ? UI.dp(c, 1) : 0));
+                row.setBackground(UI.box(sel ? primaryContainer : surfaceHigh, UI.dp(c, 18), sel ? primary : (dark ? 0x18FFFFFF : 0x12000000), sel ? UI.dp(c, 1.5f) : UI.dp(c, 1)));
+                row.setForeground(UI.rippleOver(c, UI.dp(c, 18)));
                 row.setOnClickListener(v -> { dismiss(); if (spec.onItem != null) spec.onItem.accept(idx); });
                 Motion.press(row);
                 LinearLayout.LayoutParams lp = UI.matchWrap();

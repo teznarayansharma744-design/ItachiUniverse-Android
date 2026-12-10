@@ -57,6 +57,81 @@ public final class Models {
     }
 
     /** Where to get a video or PDF: a URL plus any headers the request needs. */
+    /** One extracted video quality option returned by /play/{id}/streams. */
+    public static class StreamOption {
+        public String key = "";
+        public String kind = "combined";   // "combined" (video+audio) or "video" (DASH video-only)
+        public String label = "";          // e.g. "1080p"
+        public int height;
+        public int fps;
+        public String ext = "mp4";
+        public String size = "";           // e.g. "48.2 MB"
+        public String url = "";
+
+        public String displayTitle() {
+            if (height >= 2160) return label + " • 4K Ultra HD";
+            if (height >= 1440) return label + " • 2K QHD";
+            if (height >= 1080) return label + " • Full HD";
+            if (height >= 720) return label + " • HD";
+            return label.isEmpty() ? "Default" : label;
+        }
+
+        public String displaySubtitle() {
+            StringBuilder sb = new StringBuilder();
+            if (fps >= 48) sb.append(fps).append("fps");
+            if (!size.isEmpty()) {
+                if (sb.length() > 0) sb.append(" • ");
+                sb.append(size);
+            }
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("combined".equals(kind) ? "Direct Audio+Video" : "HD Adaptive Stream");
+            return sb.toString();
+        }
+    }
+
+    /** Multi-quality stream response for Player 2 & fast downloads. */
+    public static class StreamBundle {
+        public String kind = "";          // "youtube_streams", "direct", "stream"
+        public String url = "";           // set when kind == "direct"
+        public String videoId = "";
+        public String title = "";
+        public int duration;
+        public long expiresAtMs;
+        public String audioUrl = "";
+        public String downloadUrl = "";
+        public List<StreamOption> streams = new ArrayList<>();
+
+        public static StreamBundle from(JsonObject j) {
+            StreamBundle b = new StreamBundle();
+            b.kind = str(j, "kind");
+            b.url = str(j, "url");
+            b.videoId = str(j, "video_id");
+            b.title = str(j, "title");
+            b.duration = num(j, "duration");
+            JsonElement exp = j.get("expires_at_ms");
+            b.expiresAtMs = (exp == null || exp.isJsonNull()) ? 0L : exp.getAsLong();
+            b.audioUrl = str(j, "audio_url");
+            b.downloadUrl = str(j, "download_url");
+            if (j.has("streams") && j.get("streams").isJsonArray()) {
+                for (JsonElement e : j.getAsJsonArray("streams")) {
+                    if (!e.isJsonObject()) continue;
+                    JsonObject o = e.getAsJsonObject();
+                    StreamOption opt = new StreamOption();
+                    opt.key = str(o, "key");
+                    opt.kind = str(o, "kind");
+                    opt.label = str(o, "label");
+                    opt.height = num(o, "height");
+                    opt.fps = num(o, "fps");
+                    opt.ext = str(o, "ext");
+                    opt.size = str(o, "size");
+                    opt.url = str(o, "url");
+                    if (!opt.url.isEmpty()) b.streams.add(opt);
+                }
+            }
+            return b;
+        }
+    }
+
     public static class PlaySource {
         public final String url;
         public final Map<String, String> headers;

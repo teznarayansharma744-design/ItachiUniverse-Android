@@ -84,6 +84,24 @@ public class YtControls extends FrameLayout {
     private float pos, dur;
     private int speedIdx = 3, fitMode = 0, ytQualityIdx = 0;
     private int exoQualityHeight = 0;  // 0 = automatic
+    private String[] streamQualLabels;
+    private String[] streamQualSubtitles;
+    private String[] streamQualShort;
+    private int streamQualIdx = 0;
+    private java.util.function.IntConsumer onStreamQualityPick;
+
+    /** Connects Player 2's backend-extracted multi-quality streams to the Material 3 quality picker. */
+    public void setStreamQualities(String[] labels, String[] subtitles, String[] shortLabels, int selectedIdx, java.util.function.IntConsumer onPick) {
+        this.streamQualLabels = labels;
+        this.streamQualSubtitles = subtitles;
+        this.streamQualShort = shortLabels;
+        this.streamQualIdx = selectedIdx;
+        this.onStreamQualityPick = onPick;
+        if (qualBtn != null && shortLabels != null && selectedIdx >= 0 && selectedIdx < shortLabels.length) {
+            qualBtn.setText(shortLabels[selectedIdx]);
+            stylePill(qualBtn, true);
+        }
+    }
 
     // drag state
     private int mode = NONE;
@@ -228,20 +246,23 @@ public class YtControls extends FrameLayout {
         return t;
     }
 
-    /** A round dark button holding a line icon. */
+    /** A round Material 3 frosted dark-glass button holding a line icon. */
     private ImageView iconRound(int res, int iconDp, int sizeDp) {
         ImageView v = new ImageView(getContext());
         v.setScaleType(ImageView.ScaleType.CENTER);
         v.setImageDrawable(UI.icon(getContext(), res, iconDp, Color.WHITE));
-        v.setBackground(UI.box(0x66000000, dp(sizeDp), 0, 0));
+        v.setBackground(UI.box(0xA8161314, dp(sizeDp), 0x33FFFFFF, dp(1)));
+        v.setForeground(UI.rippleOver(getContext(), dp(sizeDp)));
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        Motion.press(v);
         return v;
     }
 
     /** Same, for the 10 second jumps: the arrow with the number inside. */
     private FrameLayout skipButton(boolean forward) {
         FrameLayout f = new FrameLayout(getContext());
-        f.setBackground(UI.box(0x66000000, dp(44), 0, 0));
+        f.setBackground(UI.box(0xA8161314, dp(44), 0x33FFFFFF, dp(1)));
+        f.setForeground(UI.rippleOver(getContext(), dp(44)));
         ImageView ic = new ImageView(getContext());
         ic.setScaleType(ImageView.ScaleType.CENTER);
         ic.setImageDrawable(UI.icon(getContext(), forward ? R.drawable.ic_forward : R.drawable.ic_rewind, 26, Color.WHITE));
@@ -249,14 +270,25 @@ public class YtControls extends FrameLayout {
         TextView n = txt("10", 9);
         f.addView(n, new FrameLayout.LayoutParams(-1, -1));
         f.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        Motion.press(f);
         return f;
+    }
+
+    /** Material 3 dark frosted obsidian pill (always crisp over video in both light & dark themes). */
+    private void stylePill(TextView t, boolean accent) {
+        int bg = accent ? 0xD94A0D16 : 0xC4181416;
+        int stroke = accent ? 0xFFE53950 : 0x3DFFFFFF;
+        t.setBackground(UI.box(bg, dp(16), stroke, dp(1)));
+        t.setForeground(UI.rippleOver(getContext(), dp(16)));
+        t.setTextColor(accent ? 0xFFFFD9DC : Color.WHITE);
     }
 
     private TextView pillLabel(String text, int minWidthDp) {
         TextView t = txt(text, 12);
-        t.setPadding(dp(10), 0, dp(10), 0);
-        UI.glassBg(t, 14, 1.4f);
+        t.setPadding(dp(12), 0, dp(12), 0);
+        stylePill(t, false);
         t.setMinWidth(dp(minWidthDp));
+        Motion.press(t);
         return t;
     }
 
@@ -414,7 +446,7 @@ public class YtControls extends FrameLayout {
         // feedback pill for gestures
         hud = txt("", 14);
         hud.setPadding(dp(16), dp(8), dp(16), dp(8));
-        hud.setBackground(UI.box(0xB0000000, dp(18), 0, 0));
+        hud.setBackground(UI.box(0xD8161314, dp(20), 0x66E53950, dp(1)));
         hud.setVisibility(View.GONE);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hp.setMargins(0, dp(44), 0, 0);
@@ -563,6 +595,7 @@ public class YtControls extends FrameLayout {
         for (int i = 0; i < SPEEDS.length; i++) if (SPEEDS[i] == sp) speedIdx = i;
         mediaSpeed(sp);
         speedBtn.setText(speedLabel(sp));
+        stylePill(speedBtn, sp != 1f);
         showHud("Speed " + speedLabel(sp), 700);
     }
 
@@ -586,11 +619,32 @@ public class YtControls extends FrameLayout {
 
     private void showQualityMenu() {
         h.removeCallbacks(autoHide);
+        if (streamQualLabels != null && streamQualLabels.length > 0 && onStreamQualityPick != null) {
+            GlassDialog.menu(act, "Video Quality", streamQualLabels, streamQualSubtitles, streamQualIdx, i -> {
+                streamQualIdx = i;
+                String shortLbl = (streamQualShort != null && i < streamQualShort.length) ? streamQualShort[i] : streamQualLabels[i];
+                qualBtn.setText(shortLbl);
+                stylePill(qualBtn, true);
+                showHud("Quality " + shortLbl, 1000);
+                onStreamQualityPick.accept(i);
+                scheduleHide();
+            });
+            return;
+        }
         if (yt != null) {
-            GlassDialog.menu(act, "Video quality", YT_QUALITY, ytQualityIdx, i -> {
+            String[] ytSubs = {
+                    "Adapts automatically to your connection",
+                    "Ultra sharp Full HD",
+                    "Crisp HD playback",
+                    "Balanced quality & data",
+                    "Data saver quality",
+                    "Low bandwidth mode"
+            };
+            GlassDialog.menu(act, "Video Quality", YT_QUALITY, ytSubs, ytQualityIdx, i -> {
                 ytQualityIdx = i;
                 yt.setQuality(YT_QUALITY_KEY[i]);
                 qualBtn.setText(YT_QUALITY[i]);
+                stylePill(qualBtn, i > 0);
                 showHud("Quality " + YT_QUALITY[i] + " (YouTube may adjust it)", 1400);
                 scheduleHide();
             });
@@ -618,25 +672,31 @@ public class YtControls extends FrameLayout {
             return;
         }
         String[] names = new String[heights.size() + 1];
+        String[] subs = new String[heights.size() + 1];
         names[0] = "Auto";
+        subs[0] = "Best quality for your connection";
         int checked = 0;
         for (int i = 0; i < heights.size(); i++) {
-            names[i + 1] = heights.get(i) + "p";
-            if (heights.get(i) == exoQualityHeight) checked = i + 1;
+            int ht = heights.get(i);
+            names[i + 1] = ht >= 1080 ? (ht + "p • Full HD") : ht >= 720 ? (ht + "p • HD") : (ht + "p");
+            subs[i + 1] = "Fixed stream resolution";
+            if (ht == exoQualityHeight) checked = i + 1;
         }
-        GlassDialog.menu(act, "Video quality", names, checked, i -> {
+        GlassDialog.menu(act, "Video Quality", names, subs, checked, i -> {
             androidx.media3.common.TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
             if (i == 0) {
                 exoQualityHeight = 0;
                 b.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
                 qualBtn.setText("Auto");
+                stylePill(qualBtn, false);
             } else {
                 exoQualityHeight = heights.get(i - 1);
                 b.setOverrideForType(overrides.get(i - 1));
                 qualBtn.setText(exoQualityHeight + "p");
+                stylePill(qualBtn, true);
             }
             exo.setTrackSelectionParameters(b.build());
-            showHud("Quality " + names[i], 900);
+            showHud("Quality " + (i == 0 ? "Auto" : exoQualityHeight + "p"), 900);
             scheduleHide();
         });
     }
@@ -679,14 +739,21 @@ public class YtControls extends FrameLayout {
     private void showControls() {
         shown = true;
         updatePlaylistBtn();
-        controls.setVisibility(View.VISIBLE);
+        controls.animate().cancel();
+        if (controls.getVisibility() != View.VISIBLE) {
+            controls.setAlpha(0f);
+            controls.setVisibility(View.VISIBLE);
+        }
+        controls.animate().alpha(1f).setDuration(180).withLayer().start();
         scheduleHide();
     }
 
     private void hideControls() {
         shown = false;
-        controls.setVisibility(View.GONE);
         h.removeCallbacks(autoHide);
+        controls.animate().cancel();
+        controls.animate().alpha(0f).setDuration(160).withLayer()
+                .withEndAction(() -> { if (!shown) controls.setVisibility(View.GONE); }).start();
     }
 
     private void scheduleHide() {

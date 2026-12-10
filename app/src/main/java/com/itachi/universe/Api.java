@@ -227,6 +227,13 @@ public final class Api {
         return new Models.PlaySource(baseUrl + "/media/" + lectureId + "/" + kind, authHeaders());
     }
 
+    /** Extracts direct multi-quality stream URLs (plus expiry) for Player 2 & reliable downloads. */
+    public static Models.StreamBundle playStreams(int lectureId, boolean refresh) throws ApiException {
+        String path = "/play/" + lectureId + "/streams" + (refresh ? "?refresh=1" : "");
+        JsonObject data = call("GET", path, null, 75).getAsJsonObject();
+        return Models.StreamBundle.from(data);
+    }
+
     /** Tells the server how long a lecture video is (stored only if it did not know yet). */
     public static void reportDuration(int lectureId, int seconds) throws ApiException {
         JsonObject b = new JsonObject();

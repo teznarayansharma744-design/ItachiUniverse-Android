@@ -247,11 +247,27 @@ public class LectureCards {
     }
 
     public void play(Models.Lecture l) {
+        if (Downloads.has(a, l.id)) {
+            launchPlayer(l, "default");
+            return;
+        }
+        String[] opts = {"Player 1 • Standard", "Player 2 • HD Stream Player"};
+        String[] subs = {
+                "Default built-in player (fast startup)",
+                "All qualities (144p–4K), up to 4x speed & auto-refresh"
+        };
+        GlassDialog.menu(a, "Choose Player", opts, subs, -1, idx -> {
+            launchPlayer(l, idx == 1 ? "stream" : "default");
+        });
+    }
+
+    private void launchPlayer(Models.Lecture l, String playerMode) {
         Intent i = new Intent(a, PlayerActivity.class);
         i.putExtra("id", l.id);
         i.putExtra("title", l.title);
         i.putExtra("subtitle", folderLabel());
         i.putExtra("pdf", l.hasPdf);
+        i.putExtra("player_mode", playerMode);
         // the other videos in a folder, so the player can list them and play the next one
         List<Models.Lecture> vids = new ArrayList<>();
         for (Models.Lecture x : unit.lectures) if (x.hasVideo) vids.add(x);

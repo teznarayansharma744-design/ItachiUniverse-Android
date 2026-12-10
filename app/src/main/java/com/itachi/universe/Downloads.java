@@ -181,13 +181,7 @@ public final class Downloads {
         }
     }
 
-    /** yt-dlp writes into the same app-private vault; the temporary extension is removed on commit. */
-    private static void downloadYoutube(Context c, int id, String url, AtomicBoolean cancel) throws Exception {
-        File d = dir(c);
-        String prefix = "yt" + id;
-        File[] stale = d.listFiles((parent, name) -> name.startsWith(prefix + "."));
-        if (stale != null) for (File f : stale) f.delete();
-
+    private static void runYtDlpAttempt(File d, int id, String prefix, String url, String formatExpr, String extractorArgs, AtomicBoolean cancel) throws Exception {
         String processId = "itachi-youtube-" + id;
         ytProcesses.put(id, processId);
         YoutubeDLRequest request = new YoutubeDLRequest(url);
@@ -195,8 +189,10 @@ public final class Downloads {
         request.addOption("--no-part");
         request.addOption("--no-mtime");
         request.addOption("--no-warnings");
-        // Prefer a single-file MP4 containing both audio and video; fall back to the best muxed format.
-        request.addOption("-f", "best[ext=mp4]/best");
+        if (extractorArgs != null && !extractorArgs.isEmpty()) {
+            request.addOption("--extractor-args", extractorArgs);
+        }
+        request.addOption("-f", formatExpr);
         request.addOption("-o", new File(d, prefix + ".%(ext)s").getAbsolutePath());
         try {
             YoutubeDL.getInstance().execute(request, processId, (percent, etaSeconds, line) -> {
@@ -213,13 +209,81 @@ public final class Downloads {
         } finally {
             ytProcesses.remove(id);
         }
+    }
+
+    /** yt-dlp fallback if backend direct stream URL is unavailable; uses flexible format selectors to avoid format-list errors. */
+    private static void downloadYoutube(Context c, int id, String url, AtomicBoolean cancel) throws Exception {
+        File d = dir(c);
+        String prefix = "yt" + id;
+        File[] stale = d.listFiles((parent, name) -> name.startsWith(prefix + "."));
+        if (stale != null) for (File f : stale) f.delete();
+
+        Exception firstErr = null;
+        try {
+            runYtDlpAttempt(d, id, prefix, url, "b[ext=mp4]/b/best", "youtube:player_client=android,web", cancel);
+        } catch (Exception e) {
+            if (cancel.get()) throw new IOException("cancelled");
+            firstErr = e;
+            File[] retryStale = d.listFiles((parent, name) -> name.startsWith(prefix + "."));
+            if (retryStale != null) for (File f : retryStale) f.delete();
+            try {
+                runYtDlpAttempt(d, id, prefix, url, "b/bv*+ba/bv*/best", null, cancel);
+            } catch (Exception e2) {
+                throw firstErr;
+            }
+        }
         if (cancel.get()) throw new IOException("cancelled");
 
         File[] outputs = d.listFiles((parent, name) -> name.startsWith(prefix + ".") && !name.endsWith(".part"));
         if (outputs == null || outputs.length == 0 || outputs[0].length() == 0)
-            throw new IOException("yt-dlp did not produce a video file. The video may be unavailable or restricted.");
+            throw new IOException("Could not download this video. Please try again.");
         File output = outputs[0];
         if (!output.renameTo(file(c, id))) throw new IOException("Could not move the downloaded video into private storage.");
+    }
+
+    private static void downloadDirectHttp(Context c, int id, String url, Map<String, String> headers, AtomicBoolean cancel) throws Exception {
+        if (url.toLowerCase().contains(".m3u8")) throw new IOException("This video is a live-style stream and cannot be saved.");
+        File part = part(c, id);
+        long have = part.exists() ? part.length() : 0;
+        Request.Builder rb = new Request.Builder().url(url);
+        if (headers != null) {
+            for (Map.Entry<String, String> h : headers.entrySet()) rb.header(h.getKey(), h.getValue());
+        }
+        if (have > 0) rb.header("Range", "bytes=" + have + "-");
+        try (Response resp = http.newCall(rb.build()).execute()) {
+            if (!resp.isSuccessful() || resp.body() == null) throw new IOException("The server did not give the video (" + resp.code() + ").");
+            String type = String.valueOf(resp.header("Content-Type", "")).toLowerCase();
+            if (type.startsWith("text/")) throw new IOException("This link is a web page, not a video file.");
+            boolean resumed = resp.code() == 206 && have > 0;
+            if (!resumed) have = 0;
+            long total = resp.body().contentLength() + have;
+            try (InputStream in = resp.body().byteStream(); FileOutputStream out = new FileOutputStream(part, resumed)) {
+                byte[] buf = new byte[65536];
+                long done = have;
+                int n, last = -1;
+                long tick = System.currentTimeMillis(), tickBytes = done, bps = 0;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancel.get()) throw new IOException("cancelled");
+                    out.write(buf, 0, n);
+                    done += n;
+                    long now = System.currentTimeMillis();
+                    if (now - tick >= 500) {
+                        long inst = (done - tickBytes) * 1000 / Math.max(1, now - tick);
+                        bps = bps == 0 ? inst : (bps * 6 + inst * 4) / 10;
+                        tick = now;
+                        tickBytes = done;
+                        stats.put(id, new long[]{done, Math.max(total, 0), bps});
+                        if (total > 0) progress.put(id, (int) Math.min(99, done * 100 / total));
+                        ping();
+                    } else if (total > 0) {
+                        int p = (int) Math.min(99, done * 100 / total);
+                        if (p != last) { last = p; progress.put(id, p); }
+                    }
+                }
+            }
+        }
+        File fin = file(c, id);
+        if (!part.renameTo(fin)) throw new IOException("Could not save the file.");
     }
 
     // ---------- download ----------
@@ -253,57 +317,34 @@ public final class Downloads {
             String error = null;
             try {
                 Models.PlaySource src = Api.playSource(id, "video");
-                String lower = src.url.toLowerCase();
                 if (MediaLinks.youtubeId(src.url) != null) {
-                    downloadYoutube(c, id, src.url, cancel);
+                    boolean downloaded = false;
+                    // 1) Fast direct progressive MP4 from backend extractor (avoids on-device yt-dlp format errors)
+                    try {
+                        Models.StreamBundle bundle = Api.playStreams(id, false);
+                        if (bundle != null && bundle.downloadUrl != null && !bundle.downloadUrl.isEmpty()
+                                && !bundle.downloadUrl.toLowerCase().contains(".m3u8")) {
+                            downloadDirectHttp(c, id, bundle.downloadUrl, java.util.Collections.emptyMap(), cancel);
+                            downloaded = true;
+                        }
+                    } catch (Exception ignored) {
+                        if (cancel.get()) throw new IOException("cancelled");
+                        part(c, id).delete();
+                    }
+                    // 2) Fallback to updated on-device yt-dlp with flexible format selectors
+                    if (!downloaded) {
+                        downloadYoutube(c, id, src.url, cancel);
+                    }
                     Item it = new Item();
                     it.id = id; it.title = title; it.subtitle = subtitle;
                     it.size = file(c, id).length();
                     remember(c, it);
                 } else {
-                if (lower.contains(".m3u8")) throw new IOException("This video is a live-style stream and cannot be saved.");
-                File part = part(c, id);
-                long have = part.exists() ? part.length() : 0;
-                Request.Builder rb = new Request.Builder().url(src.url);
-                for (Map.Entry<String, String> h : src.headers.entrySet()) rb.header(h.getKey(), h.getValue());
-                if (have > 0) rb.header("Range", "bytes=" + have + "-");
-                try (Response resp = http.newCall(rb.build()).execute()) {
-                    if (!resp.isSuccessful() || resp.body() == null) throw new IOException("The server did not give the video (" + resp.code() + ").");
-                    String type = String.valueOf(resp.header("Content-Type", "")).toLowerCase();
-                    if (type.startsWith("text/")) throw new IOException("This link is a web page, not a video file.");
-                    boolean resumed = resp.code() == 206 && have > 0;
-                    if (!resumed) have = 0;
-                    long total = resp.body().contentLength() + have;
-                    try (InputStream in = resp.body().byteStream(); FileOutputStream out = new FileOutputStream(part, resumed)) {
-                        byte[] buf = new byte[65536];
-                        long done = have;
-                        int n, last = -1;
-                        long tick = System.currentTimeMillis(), tickBytes = done, bps = 0;
-                        while ((n = in.read(buf)) > 0) {
-                            if (cancel.get()) throw new IOException("cancelled");
-                            out.write(buf, 0, n);
-                            done += n;
-                            long now = System.currentTimeMillis();
-                            if (now - tick >= 500) {   // speed, smoothed so the number does not jump around
-                                long inst = (done - tickBytes) * 1000 / Math.max(1, now - tick);
-                                bps = bps == 0 ? inst : (bps * 6 + inst * 4) / 10;
-                                tick = now;
-                                tickBytes = done;
-                                stats.put(id, new long[]{done, Math.max(total, 0), bps});
-                                if (total > 0) progress.put(id, (int) Math.min(99, done * 100 / total));
-                                ping();
-                            } else if (total > 0) {
-                                int p = (int) Math.min(99, done * 100 / total);
-                                if (p != last) { last = p; progress.put(id, p); }
-                            }
-                        }
-                    }
-                }
-                File fin = file(c, id);
-                if (!part.renameTo(fin)) throw new IOException("Could not save the file.");
-                Item it = new Item();
-                it.id = id; it.title = title; it.subtitle = subtitle;
-                remember(c, it);
+                    downloadDirectHttp(c, id, src.url, src.headers, cancel);
+                    Item it = new Item();
+                    it.id = id; it.title = title; it.subtitle = subtitle;
+                    it.size = file(c, id).length();
+                    remember(c, it);
                 }
                 if (withPdf) { progress.put(id, 99); ping(); savePdfFor(c, id, title, subtitle); }
             } catch (Exception e) {
