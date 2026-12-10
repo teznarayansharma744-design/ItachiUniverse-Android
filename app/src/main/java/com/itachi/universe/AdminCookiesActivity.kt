@@ -58,11 +58,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.google.gson.JsonObject
-import com.itachi.universe.ui.BackButton
+import androidx.compose.material3.IconButton
 import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.ItachiTheme
+import com.itachi.universe.ui.MIcon
 import com.itachi.universe.ui.SectionTitle
-import com.itachi.universe.ui.cardSurface
 
 private data class CookieEntry(
     val site: String,
@@ -223,7 +223,7 @@ class AdminCookiesActivity : BaseActivity() {
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BackButton { finish() }
+                IconButton(onClick = { finish() }) { MIcon(R.drawable.m_arrow_left, cs.onSurface, 22.dp) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
