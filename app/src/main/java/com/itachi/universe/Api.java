@@ -308,6 +308,22 @@ public final class Api {
         return d.has("cleared") && !d.get("cleared").isJsonNull() ? d.get("cleared").getAsInt() : 0;
     }
 
+    public static JsonObject adminListCookies() throws ApiException {
+        return call("GET", "/admin/cookies", null).getAsJsonObject();
+    }
+
+    public static JsonObject adminUploadCookies(String site, String encryptedBlob, String passphrase) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("site", site);
+        b.addProperty("encrypted_blob", encryptedBlob);
+        b.addProperty("passphrase", passphrase);
+        return call("POST", "/admin/cookies", b).getAsJsonObject();
+    }
+
+    public static void adminDeleteCookies(String site) throws ApiException {
+        call("DELETE", "/admin/cookies/" + site, null);
+    }
+
     public static void adminRefreshStreamUrls() throws ApiException {
         call("POST", "/admin/streams/refresh", null);
     }

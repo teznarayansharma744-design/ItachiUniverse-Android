@@ -126,6 +126,7 @@ class AdminPanelActivity : BaseActivity() {
                         ) {
                             ActionChip("Lectures") { startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java)) }
                             ActionChip("Live Shell") { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) }
+                            ActionChip("Cookies") { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) }
                             ActionChip("About page") { startActivity(Intent(this@AdminPanelActivity, AdminAboutActivity::class.java)) }
                             ActionChip("Home notice") { showNotice = true }
                             ActionChip("Log out", danger = true) {
@@ -168,6 +169,13 @@ class AdminPanelActivity : BaseActivity() {
                                 ) {
                                     Text("Refresh URLs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Encrypted Cookies (Per-App Vault)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
                                 onClick = { confirmClearUrls = true },
