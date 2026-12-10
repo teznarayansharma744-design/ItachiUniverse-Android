@@ -91,10 +91,13 @@ public class PlayerActivity extends BaseActivity {
     private TextView watermark;
     private boolean resumed = false;
     private String playerMode = "default";
+    private String directPlayUrl = null;
     private Models.StreamBundle currentStreamBundle;
     private int currentStreamIdx = 0;
     private DefaultHttpDataSource.Factory streamHttpFactory;
     private boolean streamRefreshing = false;
+    private String currentYoutubeId = null;
+    private int streamErrorRetries = 0;
     private final Runnable streamRefreshTask = this::refreshStreamsBeforeExpiry;
     private float lastSavedAt = -100f;
 
@@ -196,6 +199,7 @@ public class PlayerActivity extends BaseActivity {
         hasPdf = getIntent().getBooleanExtra("pdf", false);
         String pm = getIntent().getStringExtra("player_mode");
         if (pm != null && !pm.isEmpty()) playerMode = pm;
+        directPlayUrl = getIntent().getStringExtra("direct_url");
 
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
@@ -684,6 +688,8 @@ public class PlayerActivity extends BaseActivity {
     private void load() {
         resumed = false;
         streamRefreshing = false;
+        streamErrorRetries = 0;
+        currentYoutubeId = null;
         currentStreamBundle = null;
         handler.removeCallbacks(saver);
         handler.removeCallbacks(streamRefreshTask);
@@ -695,7 +701,12 @@ public class PlayerActivity extends BaseActivity {
         ProgressBar spin = new ProgressBar(this);
         spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(m3Primary()));
         videoHolder.addView(spin, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        if (Downloads.has(this, lectureId)) {  // saved on this phone: plays with no internet
+        if (directPlayUrl != null && !directPlayUrl.isEmpty()) {
+            videoHolder.removeAllViews();
+            startExo(new Models.PlaySource(directPlayUrl, java.util.Collections.emptyMap()));
+            return;
+        }
+        if (lectureId >= 0 && Downloads.has(this, lectureId)) {  // saved on this phone: plays with no internet
             videoHolder.removeAllViews();
             startExo(new Models.PlaySource(android.net.Uri.fromFile(Downloads.file(this, lectureId)).toString(), java.util.Collections.emptyMap()));
             return;
@@ -721,20 +732,53 @@ public class PlayerActivity extends BaseActivity {
         });
     }
 
+    private Models.StreamBundle fetchStreamBundleSmart(int targetId, boolean forceBackendRefresh) throws Api.ApiException {
+        if (!forceBackendRefresh) {
+            Models.PlaySource src = Api.playSource(targetId, "video");
+            String ytId = MediaLinks.youtubeId(src.url);
+            if (ytId != null) {
+                currentYoutubeId = ytId;
+                Models.StreamBundle local = YouTubeExtractor.extract(ytId);
+                if (local != null && local.streams != null && !local.streams.isEmpty()) {
+                    return local;
+                }
+                return Api.playStreams(targetId, false);
+            }
+            Models.StreamBundle direct = new Models.StreamBundle();
+            direct.kind = "direct";
+            direct.url = src.url;
+            return direct;
+        }
+        if (currentYoutubeId != null && !currentYoutubeId.isEmpty()) {
+            Models.StreamBundle local = YouTubeExtractor.extract(currentYoutubeId);
+            if (local != null && local.streams != null && !local.streams.isEmpty()) {
+                return local;
+            }
+        }
+        return Api.playStreams(targetId, true);
+    }
+
     private void loadStreamPlayer() {
         final int targetId = lectureId;
-        run(() -> Api.playStreams(targetId, false), new Api.Callback<Models.StreamBundle>() {
+        run(() -> fetchStreamBundleSmart(targetId, false), new Api.Callback<Models.StreamBundle>() {
             @Override public void onSuccess(Models.StreamBundle bundle) {
                 if (targetId != lectureId) return;
                 videoHolder.removeAllViews();
                 if (bundle != null && bundle.streams != null && !bundle.streams.isEmpty()) {
+                    if (bundle.duration > 0) {
+                        final int durSec = bundle.duration;
+                        run(() -> { Api.reportDuration(targetId, durSec); return null; }, new Api.Callback<Void>() {
+                            @Override public void onSuccess(Void v) {}
+                            @Override public void onError(Api.ApiException e) {}
+                        });
+                    }
                     startStreamExo(bundle);
                 } else if (bundle != null && "direct".equals(bundle.kind) && !bundle.url.isEmpty()) {
                     startExo(new Models.PlaySource(bundle.url, java.util.Collections.emptyMap()));
                 } else if (bundle != null && "stream".equals(bundle.kind)) {
                     startExo(new Models.PlaySource(Api.baseUrl() + "/media/" + lectureId + "/video", Api.authHeaders()));
                 } else {
-                    showPlayerError("HD stream is preparing on the server. Tap Try again in a few seconds.", true);
+                    showPlayerError("Could not load HD stream right now. Tap Try again or switch to Player 1.", true);
                 }
             }
             @Override public void onError(Api.ApiException e) {
@@ -848,7 +892,7 @@ public class PlayerActivity extends BaseActivity {
         final int targetHeight = (currentStreamIdx >= 0 && currentStreamIdx < currentStreamBundle.streams.size())
                 ? currentStreamBundle.streams.get(currentStreamIdx).height : 720;
 
-        run(() -> Api.playStreams(targetId, true), new Api.Callback<Models.StreamBundle>() {
+        run(() -> fetchStreamBundleSmart(targetId, true), new Api.Callback<Models.StreamBundle>() {
             @Override public void onSuccess(Models.StreamBundle fresh) {
                 streamRefreshing = false;
                 if (!alive() || targetId != lectureId || player == null || fresh == null || fresh.streams.isEmpty()) return;
@@ -877,13 +921,16 @@ public class PlayerActivity extends BaseActivity {
         currentStreamIdx = pickDefaultStreamIndex(bundle.streams);
         streamHttpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
-                .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+                .setUserAgent(YouTubeExtractor.ANDROID_UA);
         player = new ExoPlayer.Builder(this).build();
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException error) {
-                // Safety net: if a stream URL expired early or returned 403, refresh immediately
-                if (currentStreamBundle != null && !streamRefreshing) {
+                // Safety net: if a stream URL expired early or returned 403, refresh up to 2 times
+                if (currentStreamBundle != null && !streamRefreshing && streamErrorRetries < 2) {
+                    streamErrorRetries++;
                     refreshStreamsBeforeExpiry();
+                } else {
+                    showPlayerError("Stream playback failed (" + error.getErrorCodeName() + "). Tap Try again or use Player 1.", true);
                 }
             }
         });

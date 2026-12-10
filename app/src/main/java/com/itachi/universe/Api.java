@@ -259,6 +259,37 @@ public final class Api {
         return call("GET", "/catalog", null).getAsJsonObject().getAsJsonArray("batches");
     }
 
+
+    // ---------- Free Link Downloader & 1-Hour Expiry Streamer ----------
+    public static JsonObject dlProbe(String url) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("url", url);
+        return call("POST", "/dl/probe", b, 60).getAsJsonObject();
+    }
+
+    public static JsonObject dlExtract(String url) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("url", url);
+        return call("POST", "/dl/extract", b, 60).getAsJsonObject();
+    }
+
+    public static JsonObject dlStart(String url, String formatId, String title, String quality) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("url", url);
+        b.addProperty("format_id", formatId == null ? "best" : formatId);
+        b.addProperty("title", title == null ? "" : title);
+        b.addProperty("quality", quality == null ? "" : quality);
+        return call("POST", "/dl/start", b, 30).getAsJsonObject();
+    }
+
+    public static JsonObject dlStatus(String jobId) throws ApiException {
+        return call("GET", "/dl/status/" + jobId, null, 20).getAsJsonObject();
+    }
+
+    public static void dlDelete(String jobId) throws ApiException {
+        call("DELETE", "/dl/job/" + jobId, null, 20);
+    }
+
     // ---------- admin session ----------
     public static boolean hasAdminSession() { return adminToken != null; }
 

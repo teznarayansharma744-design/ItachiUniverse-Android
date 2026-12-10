@@ -169,12 +169,13 @@ class HomeActivity : BaseActivity() {
     private fun Root(dark: Boolean, admin: Boolean) {
         val cs = MaterialTheme.colorScheme
         val backdrop = rememberBackdrop()
-        val pages = if (admin) 5 else 4
+        val pages = if (admin) 6 else 5
         val pager = rememberPagerState(pageCount = { pages })
         val scope = rememberCoroutineScope()
         val items = buildList {
             add(NavItem(R.drawable.m_home, R.drawable.m_home_outline, "Home"))
             add(NavItem(R.drawable.m_book_open_variant, R.drawable.m_book_open_variant_outline, "Library"))
+            add(NavItem(R.drawable.m_download, R.drawable.m_download, "Downloader"))
             add(NavItem(R.drawable.m_cog, R.drawable.m_cog_outline, "Settings"))
             add(NavItem(R.drawable.m_information_outline, R.drawable.m_information_outline, "About"))
             if (admin) add(NavItem(R.drawable.m_shield_account_outline, R.drawable.m_shield_account_outline, "Admin"))
@@ -186,8 +187,9 @@ class HomeActivity : BaseActivity() {
                     when (page) {
                         0 -> HomePage()
                         1 -> LibraryPage()
-                        2 -> SettingsPage()
-                        3 -> AboutPage()
+                        2 -> Page { DownloaderPage(this@HomeActivity) }
+                        3 -> SettingsPage()
+                        4 -> AboutPage()
                         else -> AdminPage()
                     }
                 }
