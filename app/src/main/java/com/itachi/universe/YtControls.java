@@ -195,6 +195,9 @@ public class YtControls extends FrameLayout {
 
     public void setOnPlaylist(Runnable r) { onPlaylist = r; updatePlaylistBtn(); }
 
+    /** Called by PlayerActivity whenever portrait/landscape changes so playlist button stays strictly landscape-only. */
+    public void refreshOrientation() { updatePlaylistBtn(); }
+
     private void updatePlaylistBtn() {
         if (playlistBtn != null) playlistBtn.setVisibility(onPlaylist != null && host.isFullscreen() ? View.VISIBLE : View.GONE);
     }
@@ -204,8 +207,8 @@ public class YtControls extends FrameLayout {
     public void setNeighbours(boolean hasPrev, boolean hasNext, Runnable prev, Runnable next) {
         onPrev = prev;
         onNext = next;
-        if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.GONE);
-        if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.GONE);
+        if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.INVISIBLE);
+        if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.INVISIBLE);
     }
 
     public float currentSeconds() { return pos; }
@@ -411,7 +414,7 @@ public class YtControls extends FrameLayout {
 
         prevBtn = iconRound(R.drawable.ic_skip_prev, 20, 40, false);
         prevBtn.setOnClickListener(v -> { if (onPrev != null) onPrev.run(); });
-        prevBtn.setVisibility(View.GONE);
+        prevBtn.setVisibility(View.INVISIBLE);
 
         FrameLayout b10 = skipButton(false);
         b10.setOnClickListener(v -> { skip(-10); scheduleHide(); });
@@ -424,7 +427,7 @@ public class YtControls extends FrameLayout {
 
         nextBtn = iconRound(R.drawable.ic_skip_next, 20, 40, false);
         nextBtn.setOnClickListener(v -> { if (onNext != null) onNext.run(); });
-        nextBtn.setVisibility(View.GONE);
+        nextBtn.setVisibility(View.INVISIBLE);
 
         LinearLayout.LayoutParams mPrev = new LinearLayout.LayoutParams(dp(40), dp(40));
         mPrev.rightMargin = dp(12);

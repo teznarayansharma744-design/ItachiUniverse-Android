@@ -19,6 +19,21 @@ public abstract class BaseActivity extends AppCompatActivity {
     /** The shop bot. Used when the server cannot be reached to look it up. */
     public static final String SHOP_BOT = "Key_GenAi_Bot";
 
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        float sc = UI.screenScale(newBase);
+        if (Math.abs(sc - 1.0f) > 0.01f) {
+            android.content.res.Configuration cfg = new android.content.res.Configuration(newBase.getResources().getConfiguration());
+            cfg.fontScale = sc;
+            if (cfg.densityDpi > 0) {
+                cfg.densityDpi = Math.max(160, Math.round(cfg.densityDpi * sc));
+            }
+            super.attachBaseContext(newBase.createConfigurationContext(cfg));
+        } else {
+            super.attachBaseContext(newBase);
+        }
+    }
+
     protected UI.GlassBackground bg;
     protected FrameLayout holder;
     private int insL, insT, insR, insB;

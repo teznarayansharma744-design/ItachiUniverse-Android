@@ -54,6 +54,33 @@ public final class UI {
                 !nowDark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
+    /** Custom accent theme key: red, ocean, emerald, violet, amber, rose. */
+    public static String themeAccent(Context c) {
+        return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("accent", "red");
+    }
+
+    public static void setThemeAccent(Context c, String key) {
+        c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putString("accent", key).apply();
+    }
+
+    /** User-chosen display scale (0.85f .. 1.20f, default 1.0f). */
+    public static float screenScale(Context c) {
+        return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getFloat("screen_scale", 1.0f);
+    }
+
+    public static void setScreenScale(Context c, float scale) {
+        c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putFloat("screen_scale", scale).apply();
+    }
+
+    /** Default player preference: "ask", "default" (Player 1), or "stream" (Player 2). */
+    public static String defaultPlayerMode(Context c) {
+        return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("default_player", "ask");
+    }
+
+    public static void setDefaultPlayerMode(Context c, String mode) {
+        c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putString("default_player", mode).apply();
+    }
+
     // ---------- sizes ----------
     /** How much bigger or smaller than a normal phone (390dp wide) this screen is. Uses the short
      *  side, so it stays the same when the phone rotates. Small phones shrink a little, tablets grow. */

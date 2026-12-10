@@ -336,32 +336,130 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private fun cacheSizeText(): String {
+        fun dirSize(f: java.io.File?): Long {
+            if (f == null || !f.exists()) return 0L
+            if (f.isFile) return f.length()
+            var total = 0L
+            f.listFiles()?.forEach { total += dirSize(it) }
+            return total
+        }
+        val bytes = dirSize(cacheDir)
+        return when {
+            bytes < 1024L -> "${bytes} B"
+            bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+            else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+        }
+    }
+
+    private fun clearAppCache() {
+        fun wipe(f: java.io.File?) {
+            if (f == null || !f.exists()) return
+            if (f.isDirectory) f.listFiles()?.forEach { wipe(it) }
+            f.delete()
+        }
+        cacheDir?.listFiles()?.forEach { wipe(it) }
+    }
+
     @Composable
     private fun SettingsPage() {
         val cs = MaterialTheme.colorScheme
         var dark by remember { mutableStateOf(UI.dark(this@HomeActivity)) }
         var fx by remember { mutableStateOf(LiquidFx.enabled(this@HomeActivity)) }
+        var accentKey by remember { mutableStateOf(UI.themeAccent(this@HomeActivity)) }
+        var scaleVal by remember { mutableStateOf(UI.screenScale(this@HomeActivity)) }
+        var playerPref by remember { mutableStateOf(UI.defaultPlayerMode(this@HomeActivity)) }
+        var autoNext by remember {
+            mutableStateOf(getSharedPreferences("player", MODE_PRIVATE).getBoolean("autonext", true))
+        }
+        var cacheLabel by remember { mutableStateOf(cacheSizeText()) }
+
+        val scaleOptions = listOf(
+            "Compact (85%)" to 0.85f,
+            "Small (92%)" to 0.92f,
+            "Default (100%)" to 1.00f,
+            "Large (110%)" to 1.10f,
+            "Extra Large (120%)" to 1.20f,
+        )
+        val scaleName = scaleOptions.minByOrNull { kotlin.math.abs(it.second - scaleVal) }?.first ?: "Default (100%)"
+        val playerName = when (playerPref) {
+            "default" -> "Player 1 • Standard"
+            "stream" -> "Player 2 • HD Stream"
+            else -> "Ask every time"
+        }
+
         Page {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
                 item { Text("Settings", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp) }
-                item { SectionTitle("Appearance") }
+
+                item { SectionTitle("Appearance & Display") }
                 item {
                     SettingsGroup {
                         SettingsRow(R.drawable.m_weather_night, "Dark mode", if (dark) "On" else "Off", null, trailing = {
                             Switch(dark, { dark = it; if (it != UI.dark(this@HomeActivity)) UI.toggleTheme(this@HomeActivity) })
+                        })
+                        SettingsRow(R.drawable.m_palette_outline, "Color theme", accentForKey(accentKey).name, {
+                            val names = AccentPresets.map { it.name }.toTypedArray()
+                            val subs = AccentPresets.map { "Material 3 solid ${it.name.lowercase()} theme" }.toTypedArray()
+                            val curIdx = AccentPresets.indexOfFirst { it.key == accentKey }.coerceAtLeast(0)
+                            GlassDialog.menu(this@HomeActivity, "Color Theme", names, subs, curIdx) { idx ->
+                                val picked = AccentPresets[idx].key
+                                UI.setThemeAccent(this@HomeActivity, picked)
+                                accentKey = picked
+                                recreate()
+                            }
+                        })
+                        SettingsRow(R.drawable.ic_fit, "App screen size", scaleName, {
+                            val names = scaleOptions.map { it.first }.toTypedArray()
+                            val subs = arrayOf("Fit more content on screen", "Slightly smaller UI", "Recommended standard size", "Bigger text & buttons", "Maximum readability")
+                            val curIdx = scaleOptions.indexOfFirst { kotlin.math.abs(it.second - scaleVal) < 0.03f }.coerceAtLeast(2)
+                            GlassDialog.menu(this@HomeActivity, "App Screen Size", names, subs, curIdx) { idx ->
+                                val picked = scaleOptions[idx].second
+                                UI.setScreenScale(this@HomeActivity, picked)
+                                scaleVal = picked
+                                recreate()
+                            }
                         })
                         if (LiquidFx.supported()) SettingsRow(R.drawable.m_water_outline, "Liquid & blur effects", "Real glass that blurs what is behind it", null, trailing = {
                             Switch(fx, { fx = it; LiquidFx.set(this@HomeActivity, it); glassOn = it })
                         })
                     }
                 }
-                item { SectionTitle("Account") }
+
+                item { SectionTitle("Playback & Storage") }
+                item {
+                    SettingsGroup {
+                        SettingsRow(R.drawable.m_play, "Default video player", playerName, {
+                            val names = arrayOf("Ask every time", "Player 1 • Standard", "Player 2 • HD Stream")
+                            val subs = arrayOf("Show player chooser when tapping Play", "Always use built-in lightweight player", "Always use multi-quality HD ExoPlayer")
+                            val keys = arrayOf("ask", "default", "stream")
+                            val curIdx = keys.indexOf(playerPref).coerceAtLeast(0)
+                            GlassDialog.menu(this@HomeActivity, "Default Video Player", names, subs, curIdx) { idx ->
+                                playerPref = keys[idx]
+                                UI.setDefaultPlayerMode(this@HomeActivity, playerPref)
+                            }
+                        })
+                        SettingsRow(R.drawable.ic_skip_next, "Auto-play next lecture", if (autoNext) "Starts next lecture automatically" else "Stops at end of lecture", null, trailing = {
+                            Switch(autoNext, {
+                                autoNext = it
+                                getSharedPreferences("player", MODE_PRIVATE).edit().putBoolean("autonext", it).apply()
+                            })
+                        })
+                        SettingsRow(R.drawable.ic_trash, "Clear app cache", "Using $cacheLabel (downloads stay safe)", {
+                            clearAppCache()
+                            cacheLabel = cacheSizeText()
+                            toast("App cache cleared.")
+                        })
+                    }
+                }
+
+                item { SectionTitle("Account & Security") }
                 item {
                     SettingsGroup {
                         if (!Access.isDemo()) SettingsRow(R.drawable.m_download, "Downloads", "Lectures saved for offline watching", {
                             startActivity(Intent(this@HomeActivity, DownloadsActivity::class.java))
                         })
-                        if (!Access.isDemo()) SettingsRow(R.drawable.m_key_variant, "Account & password", "Phone, email and login password", {
+                        if (!Access.isDemo()) SettingsRow(R.drawable.m_key_variant, "Account & password", "Reset password, change phone or email", {
                             startActivity(Intent(this@HomeActivity, AccountActivity::class.java))
                         })
                         SettingsRow(R.drawable.m_fingerprint, "Device ID", DeviceId.get(this@HomeActivity), {
@@ -369,6 +467,7 @@ class HomeActivity : BaseActivity() {
                         })
                     }
                 }
+
                 item { SectionTitle("App") }
                 item {
                     SettingsGroup {

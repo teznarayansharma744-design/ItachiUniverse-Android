@@ -115,6 +115,20 @@ public final class Api {
     }
 
 
+    /** Returns {premium, expires_at, has_password, phone, email} for the logged-in student. */
+    public static JsonObject accountInfo() throws ApiException {
+        return call("GET", "/me", null, 15).getAsJsonObject();
+    }
+
+    /** Updates phone number and/or email separately (requires current password when set). */
+    public static JsonObject updateContact(String currentPassword, String phone, String email) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("current", currentPassword == null ? "" : currentPassword);
+        body.addProperty("phone", phone == null ? "" : phone);
+        body.addProperty("email", email == null ? "" : email);
+        return call("POST", "/account/contact", body).getAsJsonObject();
+    }
+
     /** Saves phone, email and password (the current password is needed only when one already exists). */
     public static void setAccount(String current, String newPassword, String phone, String email) throws ApiException {
         JsonObject body = new JsonObject();
@@ -256,6 +270,30 @@ public final class Api {
         adminToken = data.get("token").getAsString();
         // Kept (encrypted) so the admin session renews itself and never logs the owner out.
         prefs.edit().putString("admin_token", adminToken).putString("admin_pw", password).apply();
+    }
+
+    public static int adminClearStreamUrls() throws ApiException {
+        JsonObject d = adminCall("POST", "/admin/streams/clear", null).getAsJsonObject();
+        return d.has("cleared") && !d.get("cleared").isJsonNull() ? d.get("cleared").getAsInt() : 0;
+    }
+
+    public static void adminRefreshStreamUrls() throws ApiException {
+        adminCall("POST", "/admin/streams/refresh", null);
+    }
+
+    public static java.util.List<String> adminConsoleLogs(int lines) throws ApiException {
+        JsonObject d = adminCall("GET", "/admin/console/logs?lines=" + lines, null).getAsJsonObject();
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (d.has("lines") && d.get("lines").isJsonArray()) {
+            for (JsonElement e : d.getAsJsonArray("lines")) out.add(e.getAsString());
+        }
+        return out;
+    }
+
+    public static JsonObject adminConsoleExec(String command) throws ApiException {
+        JsonObject body = new JsonObject();
+        body.addProperty("command", command);
+        return adminCall("POST", "/admin/console/exec", body).getAsJsonObject();
     }
 
     public static void adminLogout() {

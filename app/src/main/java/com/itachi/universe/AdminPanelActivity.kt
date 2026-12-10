@@ -96,6 +96,7 @@ class AdminPanelActivity : BaseActivity() {
         val cs = MaterialTheme.colorScheme
         var showCreate by remember { mutableStateOf(false) }
         var showNotice by remember { mutableStateOf(false) }
+        var confirmClearUrls by remember { mutableStateOf(false) }
         var changeDeviceFor by remember { mutableStateOf<Models.AdminKey?>(null) }
         var deleteKeyFor by remember { mutableStateOf<Models.AdminKey?>(null) }
 
@@ -124,11 +125,57 @@ class AdminPanelActivity : BaseActivity() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ActionChip("Lectures") { startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java)) }
+                            ActionChip("Live Shell") { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) }
                             ActionChip("About page") { startActivity(Intent(this@AdminPanelActivity, AdminAboutActivity::class.java)) }
                             ActionChip("Home notice") { showNotice = true }
                             ActionChip("Log out", danger = true) {
                                 Api.adminLogout()
                                 toLogin()
+                            }
+                        }
+                    }
+
+                    // Server & Streams Control Center (Termux Shell + Refresh/Remove All URLs)
+                    item(key = "server_control") {
+                        val shape = RoundedCornerShape(24.dp)
+                        Column(
+                            Modifier.fillMaxWidth().cardSurface(shape).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Server & Stream Control", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
+                                    Text("Live Render logs, shell commands & cached stream URLs", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Live Shell", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        change(Api.Job { Api.adminRefreshStreamUrls(); null }, "Refreshing all stream URLs in background.")
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Refresh URLs", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { confirmClearUrls = true },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Remove all cached stream URLs", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -237,6 +284,23 @@ class AdminPanelActivity : BaseActivity() {
         }
 
         if (showNotice) NoticeDialog(onDismiss = { showNotice = false })
+        if (confirmClearUrls) {
+            AlertDialog(
+                onDismissRequest = { confirmClearUrls = false },
+                title = { Text("Remove all stream URLs?", fontFamily = DisplayFont, fontWeight = FontWeight.Bold) },
+                text = { Text("This clears all cached YouTube stream URLs from server RAM and database. Fresh URLs will be extracted automatically on next refresh or play.") },
+                dismissButton = { TextButton(onClick = { confirmClearUrls = false }) { Text("Cancel") } },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmClearUrls = false
+                        run(Api.Job<Int> { Api.adminClearStreamUrls() }, object : Api.Callback<Int> {
+                            override fun onSuccess(n: Int) { toast("Removed $n cached stream URLs.") }
+                            override fun onError(e: Api.ApiException) { toast(e.message ?: "Failed to clear URLs.") }
+                        })
+                    }) { Text("Remove all", color = cs.error, fontWeight = FontWeight.Bold) }
+                },
+            )
+        }
         if (showCreate) CreateKeyDialog(
             onDismiss = { showCreate = false },
             onCreated = { k -> showCreate = false; load(); createdKey = k },

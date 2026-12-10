@@ -1,5 +1,6 @@
 package com.itachi.universe.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -7,25 +8,47 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.itachi.universe.R
+import com.itachi.universe.UI
 
-/** Material 3 colours: solid red on black (dark) and solid red on white (light). */
-private val DarkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFFE53950),
+data class AccentPreset(
+    val key: String,
+    val name: String,
+    val darkPrimary: Color,
+    val darkContainer: Color,
+    val darkOnContainer: Color,
+    val lightPrimary: Color,
+    val lightContainer: Color,
+    val lightOnContainer: Color,
+)
+
+val AccentPresets = listOf(
+    AccentPreset("red", "Crimson Red", Color(0xFFE53950), Color(0xFF4A0D16), Color(0xFFFFD9DC), Color(0xFFC8102E), Color(0xFFFFDAD9), Color(0xFF410006)),
+    AccentPreset("ocean", "Ocean Blue", Color(0xFF3B82F6), Color(0xFF102A54), Color(0xFFD6E6FF), Color(0xFF1D4ED8), Color(0xFFDBEAFE), Color(0xFF0A1E46)),
+    AccentPreset("emerald", "Emerald Green", Color(0xFF10B981), Color(0xFF063B2B), Color(0xFFCFFAEA), Color(0xFF047857), Color(0xFFD1FAE5), Color(0xFF022C22)),
+    AccentPreset("violet", "Royal Purple", Color(0xFFA855F7), Color(0xFF341457), Color(0xFFEFDBFF), Color(0xFF7E22CE), Color(0xFFF3E8FF), Color(0xFF2B084D)),
+    AccentPreset("amber", "Sunset Amber", Color(0xFFF59E0B), Color(0xFF472C04), Color(0xFFFFECC4), Color(0xFFB45309), Color(0xFFFEF3C7), Color(0xFF3B1E02)),
+    AccentPreset("rose", "Neon Pink", Color(0xFFEC4899), Color(0xFF4C1130), Color(0xFFFFD6EB), Color(0xFFBE185D), Color(0xFFFCE7F3), Color(0xFF460823)),
+)
+
+fun accentForKey(key: String?): AccentPreset = AccentPresets.firstOrNull { it.key == key } ?: AccentPresets[0]
+
+private fun buildDarkScheme(a: AccentPreset): ColorScheme = darkColorScheme(
+    primary = a.darkPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF4A0D16),
-    onPrimaryContainer = Color(0xFFFFD9DC),
-    secondary = Color(0xFFE6BDC0),
-    onSecondary = Color(0xFF3A1D20),
-    secondaryContainer = Color(0xFF2E2224),
-    onSecondaryContainer = Color(0xFFF4DDDF),
+    primaryContainer = a.darkContainer,
+    onPrimaryContainer = a.darkOnContainer,
+    secondary = a.darkOnContainer.copy(alpha = 0.86f),
+    onSecondary = Color(0xFF201A1B),
+    secondaryContainer = Color(0xFF2B2426),
+    onSecondaryContainer = a.darkOnContainer,
     tertiary = Color(0xFFE9C08A),
     background = Color(0xFF0B0B0C),
     onBackground = Color(0xFFECE7E8),
@@ -43,15 +66,15 @@ private val DarkScheme: ColorScheme = darkColorScheme(
     error = Color(0xFFFFB4AB),
 )
 
-private val LightScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFFC8102E),
+private fun buildLightScheme(a: AccentPreset): ColorScheme = lightColorScheme(
+    primary = a.lightPrimary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFDAD9),
-    onPrimaryContainer = Color(0xFF410006),
-    secondary = Color(0xFF775658),
+    primaryContainer = a.lightContainer,
+    onPrimaryContainer = a.lightOnContainer,
+    secondary = Color(0xFF6B5A5E),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFDADB),
-    onSecondaryContainer = Color(0xFF2C1517),
+    secondaryContainer = a.lightContainer,
+    onSecondaryContainer = a.lightOnContainer,
     tertiary = Color(0xFF745B2F),
     background = Color(0xFFF3ECEC),
     onBackground = Color(0xFF1F1A1B),
@@ -100,9 +123,11 @@ private val ItachiShapes = Shapes(
 )
 
 @Composable
-fun ItachiTheme(dark: Boolean, content: @Composable () -> Unit) {
+fun ItachiTheme(dark: Boolean, accentKey: String? = null, content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val preset = accentForKey(accentKey ?: UI.themeAccent(ctx))
     MaterialTheme(
-        colorScheme = if (dark) DarkScheme else LightScheme,
+        colorScheme = if (dark) buildDarkScheme(preset) else buildLightScheme(preset),
         typography = poppinsTypography(),
         shapes = ItachiShapes,
         content = content,

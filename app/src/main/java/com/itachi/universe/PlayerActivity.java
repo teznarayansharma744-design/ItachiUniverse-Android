@@ -403,7 +403,7 @@ public class PlayerActivity extends BaseActivity {
 
     /** Slides a list of every lecture in this folder in from the right, over the video. */
     private void showPlaylistPanel() {
-        if (panel != null) return;
+        if (panel != null || (!fullscreen && !landscape())) return;
         final FrameLayout overlay = new FrameLayout(this);
         panel = overlay;
         View scrim = new View(this);
@@ -413,7 +413,7 @@ public class PlayerActivity extends BaseActivity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UI.box(0xEB161516, UI.dp(this, 24), 0x45FFFFFF, Math.max(1, UI.dp(this, 1))));
+        card.setBackground(UI.box(0xF5141214, UI.dp(this, 24), 0x55FFFFFF, Math.max(1, UI.dp(this, 1))));
         card.setPadding(UI.dp(this, 14), UI.dp(this, 14), UI.dp(this, 14), UI.dp(this, 10));
         card.setClickable(true);
         TextView head = UI.tv(this, "Playlist", 17, true, 0xFFECE7E8);
@@ -432,27 +432,27 @@ public class PlayerActivity extends BaseActivity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(UI.dp(this, 10), UI.dp(this, 9), UI.dp(this, 10), UI.dp(this, 9));
-            row.setBackground(UI.box(now ? 0x33E63950 : (UI.dark(this) ? 0x14FFFFFF : 0x12000000), UI.dp(this, 14), 0, 0));
+            row.setBackground(UI.box(now ? 0xFF4A0D16 : 0xFF232022, UI.dp(this, 14), now ? 0xFFE53950 : 0x22FFFFFF, Math.max(1, UI.dp(this, 1))));
             if (now) row.addView(UI.iconView(this, R.drawable.ic_play, 16, UI.TEAL), UI.lp(UI.dp(this, 26), UI.dp(this, 16)));
             else {
-                TextView num = UI.tv(this, String.valueOf(k + 1), 13, true, UI.dim(this));
+                TextView num = UI.tv(this, String.valueOf(k + 1), 13, true, 0xFFB8AEB0);
                 num.setGravity(Gravity.CENTER);
                 row.addView(num, UI.lp(UI.dp(this, 26), -2));
             }
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            TextView t = UI.tv(this, titles[k], 14, true, UI.text(this));
+            TextView t = UI.tv(this, titles[k], 14, true, now ? 0xFFFFD9DC : 0xFFF4EFF0);
             t.setMaxLines(2);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             col.addView(t);
             if (!subtitle.isEmpty()) {
-                TextView sub = UI.tv(this, subtitle, 10, false, UI.dim(this));
+                TextView sub = UI.tv(this, subtitle, 10.5f, false, now ? 0xFFE5B5BC : 0xFFA89EA0);
                 sub.setSingleLine(true);
                 sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 col.addView(sub);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-            if (lockedAt(k)) row.addView(UI.iconView(this, R.drawable.ic_lock, 14, UI.dim(this)));
+            if (lockedAt(k)) row.addView(UI.iconView(this, R.drawable.ic_lock, 14, 0xFFB8AEB0));
             else if (Progress.watched(this, ids[k])) row.addView(UI.iconView(this, R.drawable.ic_check, 14, UI.TEAL));
             row.setOnClickListener(v -> { closePlaylistPanel(); if (at != index) switchTo(at); });
             Motion.press(row);
@@ -1072,6 +1072,8 @@ public class PlayerActivity extends BaseActivity {
      *  than 45% of the screen, so the PDF keeps room), full screen in landscape. */
     private void applyLayout() {
         boolean full = fullscreen || landscape();
+        if (!full && panel != null) closePlaylistPanel();
+        if (ytControls != null) ytControls.refreshOrientation();
         info.setVisibility(full ? View.GONE : View.VISIBLE);
         drawerHandle.setVisibility(full ? View.GONE : View.VISIBLE);
         drawerBody.setVisibility(!full && drawerOpen ? View.VISIBLE : View.GONE);

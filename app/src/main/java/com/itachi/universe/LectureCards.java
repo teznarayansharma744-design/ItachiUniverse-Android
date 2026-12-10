@@ -251,6 +251,11 @@ public class LectureCards {
             launchPlayer(l, "default");
             return;
         }
+        String prefMode = UI.defaultPlayerMode(a);
+        if ("default".equals(prefMode) || "stream".equals(prefMode)) {
+            launchPlayer(l, prefMode);
+            return;
+        }
         String[] opts = {"Player 1 • Standard", "Player 2 • HD Stream Player"};
         String[] subs = {
                 "Default built-in player (fast startup)",
