@@ -92,6 +92,7 @@ public class PlayerActivity extends BaseActivity {
     private boolean resumed = false;
     private String playerMode = "default";
     private String directPlayUrl = null;
+    private String directQualitiesJson = null;
     private Models.StreamBundle currentStreamBundle;
     private int currentStreamIdx = 0;
     private DefaultHttpDataSource.Factory streamHttpFactory;
@@ -113,7 +114,7 @@ public class PlayerActivity extends BaseActivity {
     };
 
     private void saveExoProgress() {
-        if (player == null) return;
+        if (player == null || lectureId < 0) return;
         long dur = player.getDuration();
         if (dur > 0) Progress.save(this, lectureId, player.getCurrentPosition() / 1000f, dur / 1000f);
     }
@@ -200,6 +201,7 @@ public class PlayerActivity extends BaseActivity {
         String pm = getIntent().getStringExtra("player_mode");
         if (pm != null && !pm.isEmpty()) playerMode = pm;
         directPlayUrl = getIntent().getStringExtra("direct_url");
+        directQualitiesJson = getIntent().getStringExtra("stream_qualities_json");
 
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
@@ -701,6 +703,14 @@ public class PlayerActivity extends BaseActivity {
         ProgressBar spin = new ProgressBar(this);
         spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(m3Primary()));
         videoHolder.addView(spin, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        if (directQualitiesJson != null && !directQualitiesJson.isEmpty()) {
+            Models.StreamBundle multi = parseDirectQualitiesBundle(directQualitiesJson);
+            if (multi != null && multi.streams != null && !multi.streams.isEmpty()) {
+                videoHolder.removeAllViews();
+                startStreamExo(multi);
+                return;
+            }
+        }
         if (directPlayUrl != null && !directPlayUrl.isEmpty()) {
             videoHolder.removeAllViews();
             java.util.Map<String, String> hdrs = directPlayUrl.contains("googlevideo.com")
@@ -817,11 +827,59 @@ public class PlayerActivity extends BaseActivity {
         videoHolder.addView(box, new FrameLayout.LayoutParams(-1, -1));
     }
 
+    private Models.StreamBundle parseDirectQualitiesBundle(String json) {
+        try {
+            com.google.gson.JsonElement el = com.google.gson.JsonParser.parseString(json);
+            if (!el.isJsonArray()) return null;
+            Models.StreamBundle b = new Models.StreamBundle();
+            b.kind = "direct_multi";
+            b.title = title;
+            for (com.google.gson.JsonElement item : el.getAsJsonArray()) {
+                if (!item.isJsonObject()) continue;
+                com.google.gson.JsonObject o = item.getAsJsonObject();
+                Models.StreamOption opt = new Models.StreamOption();
+                opt.key = Models.str(o, "key");
+                opt.kind = Models.str(o, "kind").isEmpty() ? "combined" : Models.str(o, "kind");
+                opt.label = Models.str(o, "label").isEmpty() ? "Auto" : Models.str(o, "label");
+                opt.height = Models.num(o, "height");
+                opt.ext = Models.str(o, "ext").isEmpty() ? "mp4" : Models.str(o, "ext");
+                opt.size = Models.str(o, "size");
+                opt.url = Models.str(o, "url");
+                if (!opt.url.isEmpty()) b.streams.add(opt);
+            }
+            return b.streams.isEmpty() ? null : b;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void copyActiveStreamUrl() {
+        String activeUrl = directPlayUrl;
+        if (currentStreamBundle != null && currentStreamBundle.streams != null && !currentStreamBundle.streams.isEmpty()) {
+            int safeIdx = Math.max(0, Math.min(currentStreamIdx, currentStreamBundle.streams.size() - 1));
+            String u = currentStreamBundle.streams.get(safeIdx).url;
+            if (u != null && !u.isEmpty()) activeUrl = u;
+        }
+        if (activeUrl == null || activeUrl.isEmpty()) {
+            toast("Stream URL not available.");
+            return;
+        }
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Stream URL", activeUrl));
+            toast("Stream URL copied!");
+        }
+    }
+
     // ---------- Player 2: Multi-quality HD Stream ExoPlayer + Auto-Refresh ----------
     private MediaSource buildStreamMediaSource(Models.StreamOption opt, String audioUrl) {
         DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this, streamHttpFactory);
         DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
-        MediaSource videoSrc = dmf.createMediaSource(MediaItem.fromUri(opt.url));
+        MediaItem.Builder mib = new MediaItem.Builder().setUri(opt.url);
+        if (opt.url != null && opt.url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
+            mib.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+        }
+        MediaSource videoSrc = dmf.createMediaSource(mib.build());
         if ("video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()
                 && !opt.url.toLowerCase().contains(".m3u8")) {
             MediaSource audioSrc = dmf.createMediaSource(MediaItem.fromUri(audioUrl));
@@ -922,18 +980,22 @@ public class PlayerActivity extends BaseActivity {
     private void startStreamExo(Models.StreamBundle bundle) {
         currentStreamBundle = bundle;
         currentStreamIdx = pickDefaultStreamIndex(bundle.streams);
+        String firstUrl = bundle.streams.get(currentStreamIdx).url;
+        String ua = (firstUrl != null && firstUrl.contains("googlevideo.com"))
+                ? YouTubeExtractor.activeUa()
+                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         streamHttpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
-                .setUserAgent(YouTubeExtractor.ANDROID_UA);
+                .setUserAgent(ua);
         player = new ExoPlayer.Builder(this).build();
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException error) {
                 // Safety net: if a stream URL expired early or returned 403, refresh up to 2 times
-                if (currentStreamBundle != null && !streamRefreshing && streamErrorRetries < 2) {
+                if (lectureId >= 0 && currentStreamBundle != null && !streamRefreshing && streamErrorRetries < 2) {
                     streamErrorRetries++;
                     refreshStreamsBeforeExpiry();
                 } else {
-                    showPlayerError("Stream playback failed (" + error.getErrorCodeName() + "). Tap Try again or use Player 1.", true);
+                    showPlayerError("Stream playback failed (" + error.getErrorCodeName() + "). Tap Try again.", lectureId >= 0);
                 }
             }
         });
@@ -957,10 +1019,13 @@ public class PlayerActivity extends BaseActivity {
         ytControls.setNeighbours(index > 0, index < ids.length - 1, () -> switchTo(index - 1), () -> switchTo(index + 1));
         ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
         bindStreamQualitiesToControls(bundle, currentStreamIdx);
+        if (lectureId < 0) {
+            ytControls.setOnCopyStreamUrl(this::copyActiveStreamUrl);
+        }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Models.StreamOption initial = bundle.streams.get(currentStreamIdx);
-        float from = Progress.resume(this, lectureId);
+        float from = lectureId >= 0 ? Progress.resume(this, lectureId) : 0f;
         if (from > 0) {
             player.setMediaSource(buildStreamMediaSource(initial, bundle.audioUrl), (long) (from * 1000));
             toast("Resuming from " + Progress.clock(from));
@@ -969,8 +1034,10 @@ public class PlayerActivity extends BaseActivity {
         }
         player.prepare();
         player.setPlayWhenReady(true);
-        handler.postDelayed(saver, 5000);
-        scheduleStreamRefresh(bundle.expiresAtMs);
+        if (lectureId >= 0) {
+            handler.postDelayed(saver, 5000);
+            scheduleStreamRefresh(bundle.expiresAtMs);
+        }
         addWatermark();
     }
 
@@ -998,6 +1065,9 @@ public class PlayerActivity extends BaseActivity {
         ytControls.setOnEnded(this::onVideoEnded);
         ytControls.setNeighbours(index > 0, index < ids.length - 1, () -> switchTo(index - 1), () -> switchTo(index + 1));
         ytControls.setOnPlaylist(ids.length > 1 ? this::showPlaylistPanel : null);
+        if (directPlayUrl != null && !directPlayUrl.isEmpty() && !directPlayUrl.startsWith("file://")) {
+            ytControls.setOnCopyStreamUrl(this::copyActiveStreamUrl);
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MediaItem.Builder mib = new MediaItem.Builder().setUri(src.url);
         if (src.url != null && src.url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {

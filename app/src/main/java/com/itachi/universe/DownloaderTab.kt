@@ -134,13 +134,69 @@ private fun copyToClipboard(ctx: Context, label: String, text: String) {
     Toast.makeText(ctx, "Original Stream URL copied!", Toast.LENGTH_SHORT).show()
 }
 
-private fun openInAppPlayer(ctx: Context, streamUrl: String, title: String, subtitle: String) {
+private fun inferHeightFromLabel(label: String): Int {
+    val m = Regex("(\\d{3,4})p", RegexOption.IGNORE_CASE).find(label)
+    return m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+}
+
+private fun openInAppPlayer(
+    ctx: Context,
+    streamUrl: String,
+    title: String,
+    subtitle: String,
+    qualities: List<DlQuality> = emptyList(),
+) {
     val i = Intent(ctx, PlayerActivity::class.java)
     i.putExtra("id", -1)
     i.putExtra("direct_url", streamUrl)
     i.putExtra("title", title.ifEmpty { "Stream Video" })
     i.putExtra("subtitle", subtitle)
+    if (qualities.isNotEmpty()) {
+        val arr = JsonArray()
+        for (q in qualities) {
+            val u = q.playableUrl()
+            if (u.isEmpty()) continue
+            val o = JsonObject()
+            o.addProperty("key", q.formatId)
+            o.addProperty("kind", if (q.kind == "video") "combined" else q.kind.ifEmpty { "combined" })
+            o.addProperty("label", q.label.ifEmpty { "Auto" })
+            o.addProperty("height", inferHeightFromLabel(q.label))
+            o.addProperty("ext", q.ext.ifEmpty { "mp4" })
+            o.addProperty("size", q.size)
+            o.addProperty("url", u)
+            arr.add(o)
+        }
+        if (arr.size() > 0) {
+            i.putExtra("stream_qualities_json", arr.toString())
+        }
+    }
     ctx.startActivity(i)
+}
+
+private fun inferMediaType(rawType: String, ext: String): String {
+    val t = rawType.trim().lowercase()
+    if (t in setOf("video", "audio", "image", "document", "archive", "file")) return t
+    val e = ext.trim().lowercase()
+    return when {
+        e in setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "m3u8", "3gp") -> "video"
+        e in setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "opus") -> "audio"
+        e in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "avif") -> "image"
+        e in setOf("pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt", "csv", "epub") -> "document"
+        e in setOf("zip", "rar", "7z", "tar", "gz", "apk", "xapk", "exe", "iso") -> "archive"
+        else -> "file"
+    }
+}
+
+private fun mediaTypeBadge(mediaType: String, ext: String): String {
+    val e = ext.trim().uppercase()
+    return when (mediaType) {
+        "video" -> if (e.isNotEmpty() && e != "M3U8") "VIDEO • $e" else "VIDEO"
+        "audio" -> if (e.isNotEmpty()) "AUDIO • $e" else "AUDIO"
+        "image" -> if (e.isNotEmpty()) "IMAGE • $e" else "IMAGE"
+        "document" -> if (e.isNotEmpty()) "$e DOCUMENT" else "DOCUMENT"
+        "archive" -> if (e == "APK" || e == "XAPK") "ANDROID APP ($e)" else if (e.isNotEmpty()) "$e ARCHIVE" else "ARCHIVE"
+        else -> if (e.isNotEmpty()) "$e FILE" else "FILE"
+    }
 }
 
 @Composable
@@ -158,9 +214,11 @@ fun DownloaderPage(activity: BaseActivity) {
     var busyLabel by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Extracted original stream URLs (0 MB server disk!)
+    // Analyzed link result (media_type + all qualities/files, 0 MB server disk!)
     var extractedTitle by remember { mutableStateOf("") }
     var extractedSite by remember { mutableStateOf("") }
+    var extractedMediaType by remember { mutableStateOf("video") }
+    var extractedExt by remember { mutableStateOf("mp4") }
     var extractedStreams by remember { mutableStateOf<List<DlQuality>>(emptyList()) }
 
     // Private in-app downloads (persisted across app restarts, never saved straight to Gallery!)
@@ -186,11 +244,12 @@ fun DownloaderPage(activity: BaseActivity) {
         }
     }
 
-    /** Extract original stream URLs (on-device YouTubeExtractor first for YouTube, else zero-storage backend yt-dlp). */
-    fun extractAllQualities(rawUrl: String, onReady: (String, String, List<DlQuality>) -> Unit) {
+    /** Detect file/document type & extract all streams/files (on-device YouTubeExtractor first for YouTube, else zero-storage backend). */
+    fun analyzeUrl(rawUrl: String) {
         busy = true
-        busyLabel = "Extracting original stream URLs..."
+        busyLabel = "Checking link & detecting file type..."
         errorMsg = null
+        extractedStreams = emptyList()
 
         activity.runJob(
             Api.Job<JsonObject> {
@@ -202,6 +261,8 @@ fun DownloaderPage(activity: BaseActivity) {
                         val obj = JsonObject()
                         obj.addProperty("title", local.title.ifEmpty { "YouTube Video" })
                         obj.addProperty("site", "YouTube (Original)")
+                        obj.addProperty("media_type", "video")
+                        obj.addProperty("file_ext", "mp4")
                         val arr = JsonArray()
                         for (s in local.streams) {
                             val item = JsonObject()
@@ -225,26 +286,32 @@ fun DownloaderPage(activity: BaseActivity) {
             object : Api.Callback<JsonObject> {
                 override fun onSuccess(d: JsonObject) {
                     busy = false
-                    val title = Models.str(d, "title").ifEmpty { "Video" }
+                    val title = Models.str(d, "title").ifEmpty { "File" }
                     val site = Models.str(d, "site").ifEmpty { "Web" }
                     val list = parseQualities(
                         if (d.has("qualities") && d.get("qualities").isJsonArray) d.getAsJsonArray("qualities") else null
                     ).filter { it.playableUrl().isNotEmpty() }
                     if (list.isEmpty()) {
-                        errorMsg = "No playable original stream URL found for this link."
+                        errorMsg = "No downloadable file or playable stream found for this link."
                     } else {
-                        onReady(title, site, list)
+                        val ext = Models.str(d, "file_ext").ifEmpty { list[0].ext }
+                        val mType = inferMediaType(Models.str(d, "media_type"), ext)
+                        extractedTitle = title
+                        extractedSite = site
+                        extractedExt = ext
+                        extractedMediaType = mType
+                        extractedStreams = list
                     }
                 }
                 override fun onError(e: Api.ApiException) {
                     busy = false
-                    errorMsg = e.message ?: "Could not extract stream URL."
+                    errorMsg = e.message ?: "Could not analyze link."
                 }
             },
         )
     }
 
-    fun startPrivateDownload(q: DlQuality, title: String, site: String, openStatus: Boolean) {
+    fun startPrivateDownload(q: DlQuality, title: String, site: String, mediaType: String, openStatus: Boolean) {
         val exp = if (q.expiresAt > 0L) q.expiresAt else (System.currentTimeMillis() / 1000L) + 3600L
         PrivateDownloads.startDownload(
             ctx = ctx,
@@ -256,6 +323,7 @@ fun DownloaderPage(activity: BaseActivity) {
             streamUrl = q.streamUrl,
             downloadUrl = q.downloadUrl,
             expiresAtSec = exp,
+            mediaType = mediaType,
         )
         if (openStatus) subTab = 2
         Toast.makeText(ctx, "Downloading privately inside app...", Toast.LENGTH_SHORT).show()
@@ -264,58 +332,38 @@ fun DownloaderPage(activity: BaseActivity) {
     fun validatedUrlOrToast(): String? {
         val clean = urlInput.trim()
         if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
-            Toast.makeText(ctx, "Please paste a valid http/https video link first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "Please paste a valid http/https link first.", Toast.LENGTH_SHORT).show()
             return null
         }
         return clean
     }
 
-    fun runPlayVideoFlow() {
-        val clean = validatedUrlOrToast() ?: return
-        extractAllQualities(clean) { title, site, quals ->
-            if (quals.size == 1) {
-                openInAppPlayer(ctx, quals[0].playableUrl(), title, "${quals[0].label} • $site")
-                return@extractAllQualities
-            }
-            val names = quals.map { it.label }.toTypedArray()
-            val subs = quals.map { q ->
-                val sz = if (q.size.isNotEmpty()) "${q.size} • " else ""
-                val fmt = if (q.ext.equals("m3u8", true)) "HLS Stream" else q.ext.uppercase()
-                "${sz}${fmt} • Play online"
-            }.toTypedArray()
-            GlassDialog.menu(activity, "Choose Quality to Play", names, subs, 0) { idx ->
-                val picked = quals[idx]
-                openInAppPlayer(ctx, picked.playableUrl(), title, "${picked.label} • $site")
-            }
-        }
+    fun playExtractedDirectly() {
+        if (extractedStreams.isEmpty()) return
+        val first = extractedStreams[0]
+        openInAppPlayer(
+            ctx = ctx,
+            streamUrl = first.playableUrl(),
+            title = extractedTitle,
+            subtitle = extractedSite,
+            qualities = extractedStreams,
+        )
     }
 
-    fun runDownloadOnlyFlow() {
-        val clean = validatedUrlOrToast() ?: return
-        extractAllQualities(clean) { title, site, quals ->
-            if (quals.size == 1) {
-                startPrivateDownload(quals[0], title, site, openStatus = true)
-                return@extractAllQualities
-            }
-            val names = quals.map { it.label }.toTypedArray()
-            val subs = quals.map { q ->
-                val sz = if (q.size.isNotEmpty()) "${q.size} • " else ""
-                val fmt = if (q.ext.equals("m3u8", true)) "HLS -> Video" else q.ext.uppercase()
-                "${sz}${fmt} • Private in-app download"
-            }.toTypedArray()
-            GlassDialog.menu(activity, "Choose Quality to Download", names, subs, 0) { idx ->
-                startPrivateDownload(quals[idx], title, site, openStatus = true)
-            }
+    fun downloadExtractedSmart() {
+        if (extractedStreams.isEmpty()) return
+        if (extractedStreams.size == 1 || (extractedMediaType != "video" && extractedMediaType != "audio")) {
+            startPrivateDownload(extractedStreams[0], extractedTitle, extractedSite, extractedMediaType, openStatus = true)
+            return
         }
-    }
-
-    fun runExtractStreamUrlFlow() {
-        val clean = validatedUrlOrToast() ?: return
-        extractedStreams = emptyList()
-        extractAllQualities(clean) { title, site, quals ->
-            extractedTitle = title
-            extractedSite = site
-            extractedStreams = quals
+        val names = extractedStreams.map { it.label }.toTypedArray()
+        val subs = extractedStreams.map { q ->
+            val sz = if (q.size.isNotEmpty()) "${q.size} • " else ""
+            val fmt = if (q.ext.equals("m3u8", true)) "HLS -> Video" else q.ext.uppercase()
+            "${sz}${fmt} • Private in-app download"
+        }.toTypedArray()
+        GlassDialog.menu(activity, "Choose Quality to Download", names, subs, 0) { idx ->
+            startPrivateDownload(extractedStreams[idx], extractedTitle, extractedSite, extractedMediaType, openStatus = true)
         }
     }
 
@@ -396,13 +444,13 @@ fun DownloaderPage(activity: BaseActivity) {
                         ) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(
-                                    "Paste Video or Media Link",
+                                    "Paste Any Video, Audio or File Link",
                                     color = cs.onSurface,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    "Free for everyone • Private in-app vault • 0 MB server storage",
+                                    "Videos, PDFs, APKs, ZIPs, Images & Audio • 0 MB server storage",
                                     color = cs.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(top = 2.dp),
@@ -410,8 +458,11 @@ fun DownloaderPage(activity: BaseActivity) {
                                 Spacer(Modifier.height(12.dp))
                                 OutlinedTextField(
                                     value = urlInput,
-                                    onValueChange = { urlInput = it },
-                                    placeholder = { Text("YouTube, TikTok, Telegram, TeraBox, IG...", fontSize = 13.sp) },
+                                    onValueChange = {
+                                        urlInput = it
+                                        if (extractedStreams.isNotEmpty()) extractedStreams = emptyList()
+                                    },
+                                    placeholder = { Text("Paste link (YouTube, TeraBox, Drive, PDF, APK...)", fontSize = 13.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -427,6 +478,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
                                             if (!clip.isNullOrEmpty()) {
                                                 urlInput = clip
+                                                extractedStreams = emptyList()
                                             } else {
                                                 Toast.makeText(ctx, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                                             }
@@ -452,46 +504,25 @@ fun DownloaderPage(activity: BaseActivity) {
                                     }
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                // 3 Separate Direct Buttons: Play Video | Download | Stream URL
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                Button(
+                                    onClick = {
+                                        val clean = validatedUrlOrToast() ?: return@Button
+                                        analyzeUrl(clean)
+                                    },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(13.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Button(
-                                        onClick = { runPlayVideoFlow() },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(13.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = cs.primary,
-                                            contentColor = cs.onPrimary,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text("Play Video", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                    Button(
-                                        onClick = { runDownloadOnlyFlow() },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(13.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = cs.secondaryContainer,
-                                            contentColor = cs.onSecondaryContainer,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text("Download", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { runExtractStreamUrlFlow() },
-                                        enabled = !busy,
-                                        shape = RoundedCornerShape(13.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Text("Stream URL", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
+                                    Text(
+                                        if (busy) "Checking Link..." else "Check Link",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             }
                         }
@@ -535,29 +566,22 @@ fun DownloaderPage(activity: BaseActivity) {
 
                     if (extractedStreams.isNotEmpty()) {
                         item {
-                            SectionTitle("Original Stream URLs • $extractedSite")
-                            Text(
-                                extractedTitle,
-                                color = cs.onSurface,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        items(extractedStreams) { q ->
+                            val isVideo = extractedMediaType == "video"
+                            val isAudio = extractedMediaType == "audio"
+                            val firstItem = extractedStreams[0]
+                            val badge = mediaTypeBadge(extractedMediaType, extractedExt)
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(22.dp),
                                 color = cs.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth().outlined(RoundedCornerShape(18.dp)),
+                                modifier = Modifier.fillMaxWidth().outlined(RoundedCornerShape(22.dp)),
                             ) {
-                                Column(Modifier.padding(14.dp)) {
+                                Column(Modifier.padding(16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Surface(shape = RoundedCornerShape(10.dp), color = cs.primaryContainer) {
                                             Text(
-                                                q.label,
+                                                badge,
                                                 color = cs.onPrimaryContainer,
-                                                fontSize = 12.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             )
@@ -565,38 +589,91 @@ fun DownloaderPage(activity: BaseActivity) {
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             buildString {
-                                                append(if (q.ext.equals("m3u8", true)) "HLS" else q.ext.uppercase())
-                                                if (q.size.isNotEmpty()) append(" • ${q.size}")
+                                                append(extractedSite)
+                                                if (firstItem.size.isNotEmpty()) append(" • ${firstItem.size}")
+                                                if (isVideo && extractedStreams.size > 1) append(" • ${extractedStreams.size} qualities")
                                             },
                                             color = cs.onSurfaceVariant,
                                             fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        extractedTitle,
+                                        color = cs.onSurface,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (isVideo && extractedStreams.size > 1) {
+                                        Text(
+                                            "Plays instantly — change quality & copy Stream URL inside the player.",
+                                            color = cs.onSurfaceVariant,
+                                            fontSize = 11.5.sp,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    if (isVideo || isAudio) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Button(
+                                                onClick = { playExtractedDirectly() },
+                                                shape = RoundedCornerShape(13.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = cs.primary,
+                                                    contentColor = cs.onPrimary,
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    if (isAudio) "Play Audio" else "Play Video",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { downloadExtractedSmart() },
+                                                shape = RoundedCornerShape(13.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = cs.secondaryContainer,
+                                                    contentColor = cs.onSecondaryContainer,
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    "Download",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        val dlBtnText = buildString {
+                                            append("Download ")
+                                            val eUp = extractedExt.uppercase()
+                                            if (eUp.isNotEmpty() && eUp != "BIN") append("$eUp ")
+                                            append("File")
+                                            if (firstItem.size.isNotEmpty()) append(" (${firstItem.size})")
+                                        }
                                         Button(
-                                            onClick = { openInAppPlayer(ctx, q.playableUrl(), extractedTitle, "${q.label} • $extractedSite") },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
+                                            onClick = { downloadExtractedSmart() },
+                                            shape = RoundedCornerShape(13.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = cs.primary,
+                                                contentColor = cs.onPrimary,
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Text("Play", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { copyToClipboard(ctx, "Original Stream URL", q.directUrl.ifEmpty { q.streamUrl }) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text("Copy URL", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { startPrivateDownload(q, extractedTitle, extractedSite, openStatus = true) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text("Save", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(dlBtnText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -828,27 +905,35 @@ fun DownloaderPage(activity: BaseActivity) {
                                     }
 
                                     Spacer(Modifier.height(10.dp))
+                                    val playable = task.isPlayable()
+                                    val exportText = PrivateDownloads.exportLabel(task)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = {
-                                                val localUri = task.localUriString()
-                                                val playUrl = if (isDone && localUri.isNotEmpty()) {
-                                                    localUri
-                                                } else {
-                                                    task.streamUrl.ifEmpty { task.directUrl }
-                                                }
-                                                openInAppPlayer(
-                                                    ctx,
-                                                    playUrl,
-                                                    task.title,
-                                                    if (isDone) "Offline Private • ${task.quality}" else "${task.quality} • ${task.site}",
+                                        if (playable) {
+                                            Button(
+                                                onClick = {
+                                                    val localUri = task.localUriString()
+                                                    val playUrl = if (isDone && localUri.isNotEmpty()) {
+                                                        localUri
+                                                    } else {
+                                                        task.streamUrl.ifEmpty { task.directUrl }
+                                                    }
+                                                    openInAppPlayer(
+                                                        ctx,
+                                                        playUrl,
+                                                        task.title,
+                                                        if (isDone) "Offline Private • ${task.quality}" else "${task.quality} • ${task.site}",
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier.weight(1.1f),
+                                            ) {
+                                                Text(
+                                                    if (task.resolvedType() == "audio") "Play Audio" else "Play Video",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
                                                 )
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1.1f),
-                                        ) {
-                                            Text("Play Video", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                         if (isDone) {
                                             OutlinedButton(
@@ -861,9 +946,9 @@ fun DownloaderPage(activity: BaseActivity) {
                                                         }
                                                         exportingId = null
                                                         res.onSuccess { path ->
-                                                            Toast.makeText(ctx, "Saved to Gallery: $path", Toast.LENGTH_LONG).show()
+                                                            Toast.makeText(ctx, "Saved: $path", Toast.LENGTH_LONG).show()
                                                         }.onFailure { err ->
-                                                            Toast.makeText(ctx, "Gallery save failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                                            Toast.makeText(ctx, "Save failed: ${err.message}", Toast.LENGTH_SHORT).show()
                                                         }
                                                     }
                                                 },
@@ -872,7 +957,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 modifier = Modifier.weight(1.2f),
                                             ) {
                                                 Text(
-                                                    if (exportingId == task.id) "Saving..." else "Save to Gallery",
+                                                    if (exportingId == task.id) "Saving..." else exportText,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
@@ -880,7 +965,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             }
                                         } else {
                                             OutlinedButton(
-                                                onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl.ifEmpty { task.streamUrl }) },
+                                                onClick = { copyToClipboard(ctx, "File URL", task.directUrl.ifEmpty { task.streamUrl }) },
                                                 shape = RoundedCornerShape(12.dp),
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                                 modifier = Modifier.weight(1f),

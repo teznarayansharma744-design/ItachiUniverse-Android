@@ -49,12 +49,33 @@ object PrivateDownloads {
         val expiresAtSec: Long = 0L,
         val error: String = "",
         val createdAtMs: Long = System.currentTimeMillis(),
+        val mediaType: String = "video", // video, audio, image, document, archive, file
     ) {
         fun localFile(): File? = if (filePath.isNotEmpty()) File(filePath) else null
         fun localUriString(): String {
             val f = localFile()
             return if (f != null && f.exists() && f.length() > 0L) Uri.fromFile(f).toString() else ""
         }
+        fun resolvedType(): String {
+            val mt = mediaType.lowercase()
+            if (mt in setOf("video", "audio", "image", "document", "archive", "file")) return mt
+            val e = ext.lowercase()
+            return when {
+                e in setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "m3u8", "3gp") -> "video"
+                e in setOf("mp3", "m4a", "wav", "ogg", "flac", "aac", "opus") -> "audio"
+                e in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "avif") -> "image"
+                e in setOf("pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "txt", "csv", "epub") -> "document"
+                e in setOf("zip", "rar", "7z", "tar", "gz", "apk", "xapk", "exe", "iso") -> "archive"
+                else -> "file"
+            }
+        }
+        fun isPlayable(): Boolean = resolvedType() == "video" || resolvedType() == "audio"
+    }
+
+    fun exportLabel(item: Item): String = when (item.resolvedType()) {
+        "video", "image" -> "Save to Gallery"
+        "audio" -> "Save to Music"
+        else -> "Save to Downloads"
     }
 
     private val gson = Gson()
@@ -172,21 +193,26 @@ object PrivateDownloads {
         streamUrl: String,
         downloadUrl: String,
         expiresAtSec: Long,
+        mediaType: String = "video",
     ): String {
         val appCtx = ctx.applicationContext
         ensureLoaded(appCtx)
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
+        val rawExt = ext.trim().lowercase().replace(Regex("[^a-z0-9]"), "")
         val cleanExt = when {
-            ext.equals("m3u8", ignoreCase = true) -> "ts"
-            ext.equals("mp3", ignoreCase = true) || ext.equals("m4a", ignoreCase = true) -> ext.lowercase()
+            rawExt == "m3u8" -> "ts"
+            rawExt.isNotEmpty() -> rawExt
+            mediaType == "audio" -> "mp3"
+            mediaType == "image" -> "jpg"
+            mediaType == "document" -> "pdf"
             else -> "mp4"
         }
-        val outFile = File(vaultDir(appCtx), "vid_${id}.$cleanExt")
+        val outFile = File(vaultDir(appCtx), "dl_${id}.$cleanExt")
         val item = Item(
             id = id,
-            title = title.ifEmpty { "Video" },
+            title = title.ifEmpty { "File" },
             site = site.ifEmpty { "Web" },
-            quality = quality.ifEmpty { "Best" },
+            quality = quality.ifEmpty { cleanExt.uppercase() },
             ext = cleanExt,
             directUrl = directUrl.ifEmpty { streamUrl },
             streamUrl = streamUrl.ifEmpty { directUrl },
@@ -194,6 +220,7 @@ object PrivateDownloads {
             status = "downloading",
             percent = 0,
             expiresAtSec = expiresAtSec,
+            mediaType = mediaType.ifEmpty { "file" },
         )
         val cancel = AtomicBoolean(false)
         cancelFlags[id] = cancel
@@ -455,27 +482,48 @@ object PrivateDownloads {
             if (src == null || !src.exists() || src.length() <= 0L) {
                 return Result.failure(IllegalStateException("Private file not found."))
             }
-            val safe = item.title.replace(Regex("[^a-zA-Z0-9._\\- ]+"), "_").trim().take(65).ifEmpty { "Itachi_Video" }
-            val ext = if (item.ext == "mp3" || item.ext == "m4a") item.ext else "mp4"
-            val displayName = "${safe}_${item.id.take(4)}.$ext"
-            val mime = when (ext) {
+            val safe = item.title.replace(Regex("[^a-zA-Z0-9._\\- ]+"), "_").trim().take(65).ifEmpty { "Itachi_File" }
+            val ext = item.ext.lowercase().ifEmpty { "bin" }
+            val outExt = if (ext == "ts") "mp4" else ext
+            val displayName = "${safe}_${item.id.take(4)}.$outExt"
+            val mType = item.resolvedType()
+            val mime = when (outExt) {
+                "mp4", "m4v" -> "video/mp4"
+                "mkv" -> "video/x-matroska"
+                "webm" -> "video/webm"
+                "mov" -> "video/quicktime"
                 "mp3" -> "audio/mpeg"
                 "m4a" -> "audio/mp4"
-                else -> "video/mp4"
+                "wav" -> "audio/wav"
+                "ogg" -> "audio/ogg"
+                "flac" -> "audio/flac"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "pdf" -> "application/pdf"
+                "zip" -> "application/zip"
+                "rar" -> "application/x-rar-compressed"
+                "7z" -> "application/x-7z-compressed"
+                "apk" -> "application/vnd.android.package-archive"
+                "txt" -> "text/plain"
+                "csv" -> "text/csv"
+                "doc" -> "application/msword"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "ppt" -> "application/vnd.ms-powerpoint"
+                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                "xls" -> "application/vnd.ms-excel"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                else -> "application/octet-stream"
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = ctx.contentResolver
-                val isAudio = mime.startsWith("audio/")
-                val collection = if (isAudio) {
-                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                }
-                val relDir = if (isAudio) {
-                    "${Environment.DIRECTORY_MUSIC}/ItachiUniverse"
-                } else {
-                    "${Environment.DIRECTORY_MOVIES}/ItachiUniverse"
+                val (collection, relDir) = when (mType) {
+                    "video" -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "${Environment.DIRECTORY_MOVIES}/ItachiUniverse"
+                    "image" -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "${Environment.DIRECTORY_PICTURES}/ItachiUniverse"
+                    "audio" -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "${Environment.DIRECTORY_MUSIC}/ItachiUniverse"
+                    else -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "${Environment.DIRECTORY_DOWNLOADS}/ItachiUniverse"
                 }
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
@@ -484,26 +532,29 @@ object PrivateDownloads {
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(collection, values)
-                    ?: return Result.failure(IllegalStateException("Could not create Gallery entry."))
+                    ?: return Result.failure(IllegalStateException("Could not create destination entry."))
                 resolver.openOutputStream(uri)?.use { out ->
                     FileInputStream(src).use { ins -> ins.copyTo(out, 65536) }
-                } ?: return Result.failure(IllegalStateException("Could not write to Gallery."))
+                } ?: return Result.failure(IllegalStateException("Could not write exported file."))
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
                 Result.success("$relDir/$displayName")
             } else {
-                val dir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-                    "ItachiUniverse",
-                )
+                val baseDir = when (mType) {
+                    "video" -> Environment.DIRECTORY_MOVIES
+                    "image" -> Environment.DIRECTORY_PICTURES
+                    "audio" -> Environment.DIRECTORY_MUSIC
+                    else -> Environment.DIRECTORY_DOWNLOADS
+                }
+                val dir = File(Environment.getExternalStoragePublicDirectory(baseDir), "ItachiUniverse")
                 if (!dir.exists()) dir.mkdirs()
                 val dst = File(dir, displayName)
                 FileInputStream(src).use { ins ->
                     FileOutputStream(dst).use { out -> ins.copyTo(out, 65536) }
                 }
                 MediaScannerConnection.scanFile(ctx, arrayOf(dst.absolutePath), arrayOf(mime), null)
-                Result.success("Movies/ItachiUniverse/$displayName")
+                Result.success("$baseDir/ItachiUniverse/$displayName")
             }
         } catch (e: Exception) {
             Result.failure(e)

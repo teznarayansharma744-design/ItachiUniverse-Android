@@ -85,7 +85,8 @@ public class YtControls extends FrameLayout {
     private FrameLayout controls;
     private LinearLayout topBar, bottomBar;
     private ImageView playBtn, fsBtn, settingsBtn;
-    private TextView timeView, speedBtn, qualBtn, hdBadge, hud, unlockPill;
+    private TextView timeView, speedBtn, qualBtn, hdBadge, copyUrlBtn, hud, unlockPill;
+    private Runnable onCopyStreamUrl;
     private TextView leftFlash, rightFlash;
     private SeekBar seek;
 
@@ -194,6 +195,11 @@ public class YtControls extends FrameLayout {
     private Runnable onPlaylist;
 
     public void setOnPlaylist(Runnable r) { onPlaylist = r; updatePlaylistBtn(); }
+
+    public void setOnCopyStreamUrl(Runnable r) {
+        onCopyStreamUrl = r;
+        if (copyUrlBtn != null) copyUrlBtn.setVisibility(r != null ? View.VISIBLE : View.GONE);
+    }
 
     /** Called by PlayerActivity whenever portrait/landscape changes so playlist button stays strictly landscape-only. */
     public void refreshOrientation() { updatePlaylistBtn(); }
@@ -381,6 +387,13 @@ public class YtControls extends FrameLayout {
         ttlLp.leftMargin = dp(10);
         ttlLp.rightMargin = dp(8);
         topBar.addView(ttl, ttlLp);
+
+        copyUrlBtn = pillLabel("Copy URL", 68);
+        copyUrlBtn.setVisibility(View.GONE);
+        copyUrlBtn.setOnClickListener(v -> { if (onCopyStreamUrl != null) onCopyStreamUrl.run(); scheduleHide(); });
+        LinearLayout.LayoutParams cuLp = new LinearLayout.LayoutParams(-2, dp(28));
+        cuLp.rightMargin = dp(8);
+        topBar.addView(copyUrlBtn, cuLp);
 
         hdBadge = txt("HD", 10);
         hdBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
