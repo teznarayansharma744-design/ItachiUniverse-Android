@@ -10,7 +10,10 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -23,29 +26,31 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import com.arknox.youtube.YouTubePlayerListener;
-import com.arknox.youtube.YouTubePlayerView;
+import androidx.core.content.res.ResourcesCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
-import androidx.media3.common.PlaybackParameters;
+import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
-import androidx.media3.exoplayer.ExoPlayer;
+
+import com.arknox.youtube.YouTubePlayerListener;
+import com.arknox.youtube.YouTubePlayerView;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Shared custom playback controls for YouTube, direct-stream and offline video playback.
+ * Official YouTube-inspired playback controls with Material 3 Solid Red + Frosted Glass styling
+ * and GPU-layered lag-free animations for both Player 1 and Player 2.
  *
- * Gestures: double tap left/right = -10s/+10s, double tap centre = play/pause,
- * swipe left/right = seek, swipe up/down on the left half = brightness, on the right half = volume,
- * long press = 2x speed (until you let go), single tap = show/hide controls.
- * Buttons: back, play/pause, +-10s, seek bar, speed, fit/fill/stretch, lock, fullscreen.
+ * Gestures: double tap left/right = -10s/+10s with ripple flash, double tap centre = play/pause,
+ * swipe left/right = seek, swipe up/down left = brightness, right = volume,
+ * long press = 2x speed, single tap = show/hide controls.
  */
 public class YtControls extends FrameLayout {
 
@@ -55,29 +60,33 @@ public class YtControls extends FrameLayout {
         void onBack();
     }
 
-    /** Every speed the player can offer. YouTube itself stops at 2x; saved and direct videos go up to 4x. */
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 3.5f, 4f};
     private static final float YT_MAX_SPEED = 2f;
     private static final String[] YT_QUALITY = {"Auto", "1080p", "720p", "480p", "360p", "240p"};
     private static final String[] YT_QUALITY_KEY = {"default", "hd1080", "hd720", "large", "medium", "small"};
-    private static final String[] FIT_NAMES = {"Fit", "Fill", "Stretch"};
+    private static final String[] FIT_NAMES = {"Fit", "Zoom", "Stretch"};
     private static final int NONE = 0, SEEK = 1, BRIGHT = 2, VOL = 3;
     private static final long HIDE_MS = 3500;
+    private static final int RED = 0xFFE53950;
+    private static final int RED_GLASS = 0xD94A0D16;
+    private static final int DARK_GLASS = 0xB8141214;
 
-    private Activity act;
-    private YouTubePlayerView yt;
-    private ExoPlayer exo;
-    private PlayerView exoView;
-    private Host host;
-    private AudioManager audio;
+    private final Activity act;
+    private final YouTubePlayerView yt;
+    private final ExoPlayer exo;
+    private final PlayerView exoView;
+    private final Host host;
+    private final AudioManager audio;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private GestureDetector gd;
-    private int slop;
-    private int maxVol;
+    private final GestureDetector gd;
+    private final int slop;
+    private final int maxVol;
 
     private FrameLayout controls;
-    private ImageView playBtn, fsBtn, lockBtn, unlockBtn;
-    private TextView curTime, durTime, speedBtn, fitBtn, qualBtn, hud;
+    private LinearLayout topBar, bottomBar;
+    private ImageView playBtn, fsBtn, settingsBtn;
+    private TextView timeView, speedBtn, qualBtn, hdBadge, hud, unlockPill;
+    private TextView leftFlash, rightFlash;
     private SeekBar seek;
 
     private boolean playing, ended, locked, shown = true, userSeeking, longPress;
@@ -90,32 +99,18 @@ public class YtControls extends FrameLayout {
     private int streamQualIdx = 0;
     private java.util.function.IntConsumer onStreamQualityPick;
 
-    /** Connects Player 2's backend-extracted multi-quality streams to the Material 3 quality picker. */
-    public void setStreamQualities(String[] labels, String[] subtitles, String[] shortLabels, int selectedIdx, java.util.function.IntConsumer onPick) {
-        this.streamQualLabels = labels;
-        this.streamQualSubtitles = subtitles;
-        this.streamQualShort = shortLabels;
-        this.streamQualIdx = selectedIdx;
-        this.onStreamQualityPick = onPick;
-        if (qualBtn != null && shortLabels != null && selectedIdx >= 0 && selectedIdx < shortLabels.length) {
-            qualBtn.setText(shortLabels[selectedIdx]);
-            stylePill(qualBtn, true);
-        }
-    }
-
     // drag state
     private int mode = NONE;
     private float downX, downY, seekBase, seekTarget, levelBase;
 
-    private Runnable autoHide;
-    private Runnable hideHud;
-    private Runnable hideUnlock;
+    private final Runnable autoHide;
+    private final Runnable hideHud;
+    private final Runnable hideUnlock;
 
     public YtControls(Activity a, YouTubePlayerView player, String title, Host host) {
         this(a, player, null, null, title, host);
     }
 
-    /** Same custom controls for locally downloaded and direct-stream videos. */
     public YtControls(Activity a, ExoPlayer player, PlayerView view, String title, Host host) {
         this(a, null, player, view, title, host);
     }
@@ -131,17 +126,12 @@ public class YtControls extends FrameLayout {
         this.audio = (AudioManager) a.getSystemService(Context.AUDIO_SERVICE);
         this.maxVol = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         this.slop = ViewConfiguration.get(a).getScaledTouchSlop();
-        setClickable(true);
 
-        autoHide = new Runnable() {
-            @Override public void run() { if (playing && !userSeeking) hideControls(); }
-        };
-        hideHud = new Runnable() {
-            @Override public void run() { hud.setVisibility(View.GONE); }
-        };
-        hideUnlock = new Runnable() {
-            @Override public void run() { unlockBtn.setVisibility(View.GONE); }
-        };
+        autoHide = () -> { if (playing && !userSeeking) hideControls(); };
+        hideHud = () -> hud.animate().alpha(0f).setDuration(140).withLayer()
+                .withEndAction(() -> hud.setVisibility(View.GONE)).start();
+        hideUnlock = () -> unlockPill.animate().alpha(0f).setDuration(160).withLayer()
+                .withEndAction(() -> unlockPill.setVisibility(View.GONE)).start();
 
         buildUi(title == null ? "" : title);
         gd = new GestureDetector(a, new Gesture());
@@ -170,6 +160,22 @@ public class YtControls extends FrameLayout {
         }
     }
 
+    /** Connects Player 2's backend-extracted multi-quality streams to the Material 3 quality picker. */
+    public void setStreamQualities(String[] labels, String[] subtitles, String[] shortLabels, int selectedIdx, java.util.function.IntConsumer onPick) {
+        this.streamQualLabels = labels;
+        this.streamQualSubtitles = subtitles;
+        this.streamQualShort = shortLabels;
+        this.streamQualIdx = selectedIdx;
+        this.onStreamQualityPick = onPick;
+        if (qualBtn != null && shortLabels != null && selectedIdx >= 0 && selectedIdx < shortLabels.length) {
+            qualBtn.setText(shortLabels[selectedIdx]);
+            stylePill(qualBtn, true);
+        }
+        if (hdBadge != null) {
+            hdBadge.setVisibility(shortLabels != null && shortLabels.length > 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void onMediaPlaying() {
         playing = true; ended = false; updatePlayIcon(); scheduleHide();
     }
@@ -182,27 +188,26 @@ public class YtControls extends FrameLayout {
     }
 
     private Runnable onEnded;
-    /** Called once when the video reaches its end (used for auto-play of the next lecture). */
     public void setOnEnded(Runnable r) { onEnded = r; }
 
     private ImageView prevBtn, nextBtn, playlistBtn;
     private Runnable onPlaylist;
 
-    /** Playlist button in the top bar; it only shows in landscape / fullscreen, and only when set. */
     public void setOnPlaylist(Runnable r) { onPlaylist = r; updatePlaylistBtn(); }
 
     private void updatePlaylistBtn() {
         if (playlistBtn != null) playlistBtn.setVisibility(onPlaylist != null && host.isFullscreen() ? View.VISIBLE : View.GONE);
     }
+
     private Runnable onPrev, onNext;
 
-    /** Shows the previous / next lecture buttons next to play (like PLAYit). */
     public void setNeighbours(boolean hasPrev, boolean hasNext, Runnable prev, Runnable next) {
         onPrev = prev;
         onNext = next;
         if (prevBtn != null) prevBtn.setVisibility(hasPrev ? View.VISIBLE : View.GONE);
         if (nextBtn != null) nextBtn.setVisibility(hasNext ? View.VISIBLE : View.GONE);
     }
+
     public float currentSeconds() { return pos; }
     public float durationSeconds() { return dur; }
     public void seekToSeconds(float t) {
@@ -210,13 +215,20 @@ public class YtControls extends FrameLayout {
         pos = t;
         updateSeek();
     }
+
     private final Runnable exoTicker = new Runnable() {
         @Override public void run() {
             if (exo == null) return;
             pos = exo.getCurrentPosition() / 1000f;
             long d = exo.getDuration();
             dur = d > 0 ? d / 1000f : 0f;
-            if (!userSeeking && mode != SEEK) updateSeek();
+            if (!userSeeking && mode != SEEK) {
+                updateSeek();
+                if (d > 0) {
+                    long buf = exo.getBufferedPosition();
+                    seek.setSecondaryProgress((int) (clamp((float) buf / d, 0f, 1f) * 1000));
+                }
+            }
             h.postDelayed(this, 250);
         }
     };
@@ -232,9 +244,17 @@ public class YtControls extends FrameLayout {
         else if (exo != null) exo.setPlaybackParameters(new PlaybackParameters(speed));
     }
 
-    // ------------------------------------------------------------------ UI
+    // ------------------------------------------------------------------ UI helpers
 
     private int dp(float v) { return UI.dp(getContext(), v); }
+
+    private Typeface titleFont() {
+        try {
+            Typeface tf = ResourcesCompat.getFont(getContext(), R.font.inter_display_bold);
+            if (tf != null) return tf;
+        } catch (Exception ignored) {}
+        return UI.font(getContext(), 2);
+    }
 
     private TextView txt(String s, float sp) {
         TextView t = new TextView(getContext());
@@ -246,147 +266,231 @@ public class YtControls extends FrameLayout {
         return t;
     }
 
-    /** A round Material 3 frosted dark-glass button holding a line icon. */
-    private ImageView iconRound(int res, int iconDp, int sizeDp) {
+    /** Subtle frosted glass top/bottom icon button (YouTube official feel). */
+    private ImageView iconGhost(int res, int iconDp, int sizeDp) {
         ImageView v = new ImageView(getContext());
         v.setScaleType(ImageView.ScaleType.CENTER);
         v.setImageDrawable(UI.icon(getContext(), res, iconDp, Color.WHITE));
-        v.setBackground(UI.box(0xA8161314, dp(sizeDp), 0x33FFFFFF, dp(1)));
+        v.setBackground(UI.box(0x40141214, dp(sizeDp), 0x24FFFFFF, dp(1)));
         v.setForeground(UI.rippleOver(getContext(), dp(sizeDp)));
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         Motion.press(v);
         return v;
     }
 
-    /** Same, for the 10 second jumps: the arrow with the number inside. */
+    /** Frosted dark-glass transport circle (play, prev, next). */
+    private ImageView iconRound(int res, int iconDp, int sizeDp, boolean heroRedRing) {
+        ImageView v = new ImageView(getContext());
+        v.setScaleType(ImageView.ScaleType.CENTER);
+        v.setImageDrawable(UI.icon(getContext(), res, iconDp, Color.WHITE));
+        int bg = heroRedRing ? 0xCC161214 : DARK_GLASS;
+        int stroke = heroRedRing ? 0xCCE53950 : 0x33FFFFFF;
+        v.setBackground(UI.box(bg, dp(sizeDp), stroke, heroRedRing ? dp(1.5f) : dp(1)));
+        v.setForeground(UI.rippleOver(getContext(), dp(sizeDp)));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        Motion.press(v);
+        return v;
+    }
+
+    /** 10-second jump circle with frosted glass border. */
     private FrameLayout skipButton(boolean forward) {
         FrameLayout f = new FrameLayout(getContext());
-        f.setBackground(UI.box(0xA8161314, dp(44), 0x33FFFFFF, dp(1)));
-        f.setForeground(UI.rippleOver(getContext(), dp(44)));
+        f.setBackground(UI.box(DARK_GLASS, dp(46), 0x30FFFFFF, dp(1)));
+        f.setForeground(UI.rippleOver(getContext(), dp(46)));
         ImageView ic = new ImageView(getContext());
         ic.setScaleType(ImageView.ScaleType.CENTER);
         ic.setImageDrawable(UI.icon(getContext(), forward ? R.drawable.ic_forward : R.drawable.ic_rewind, 26, Color.WHITE));
         f.addView(ic, new FrameLayout.LayoutParams(-1, -1));
         TextView n = txt("10", 9);
         f.addView(n, new FrameLayout.LayoutParams(-1, -1));
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
         Motion.press(f);
         return f;
     }
 
-    /** Material 3 dark frosted obsidian pill (always crisp over video in both light & dark themes). */
+    /** Material 3 dark frosted obsidian pill (always crisp over video). */
     private void stylePill(TextView t, boolean accent) {
-        int bg = accent ? 0xD94A0D16 : 0xC4181416;
-        int stroke = accent ? 0xFFE53950 : 0x3DFFFFFF;
+        int bg = accent ? RED_GLASS : 0xC4161314;
+        int stroke = accent ? RED : 0x38FFFFFF;
         t.setBackground(UI.box(bg, dp(16), stroke, dp(1)));
         t.setForeground(UI.rippleOver(getContext(), dp(16)));
         t.setTextColor(accent ? 0xFFFFD9DC : Color.WHITE);
     }
 
     private TextView pillLabel(String text, int minWidthDp) {
-        TextView t = txt(text, 12);
-        t.setPadding(dp(12), 0, dp(12), 0);
+        TextView t = txt(text, 11.5f);
+        t.setPadding(dp(10), 0, dp(10), 0);
         stylePill(t, false);
         t.setMinWidth(dp(minWidthDp));
         Motion.press(t);
         return t;
     }
 
-    private TextView round(String s, float sp, int sizeDp) {
-        TextView t = txt(s, sp);
-        t.setBackground(UI.box(0x66000000, dp(sizeDp), 0, 0));
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
-        return t;
-    }
-
     private void buildUi(String title) {
         Context c = getContext();
+
+        // Double-tap seek flash overlays (left & right, just like official YouTube)
+        leftFlash = txt("\u00AB  10s", 14);
+        leftFlash.setBackground(UI.box(0x88161314, dp(48), 0x45E53950, dp(1)));
+        leftFlash.setPadding(dp(18), dp(12), dp(18), dp(12));
+        leftFlash.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lfp = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        lfp.leftMargin = dp(28);
+        addView(leftFlash, lfp);
+
+        rightFlash = txt("10s  \u00BB", 14);
+        rightFlash.setBackground(UI.box(0x88161314, dp(48), 0x45E53950, dp(1)));
+        rightFlash.setPadding(dp(18), dp(12), dp(18), dp(12));
+        rightFlash.setVisibility(View.GONE);
+        FrameLayout.LayoutParams rfp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        rfp.rightMargin = dp(28);
+        addView(rightFlash, rfp);
+
         controls = new FrameLayout(c);
 
-        // dark gradients so white text stays readable on any video
-        View top = new View(c);
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xB0000000, 0}));
-        controls.addView(top, new FrameLayout.LayoutParams(-1, dp(70), Gravity.TOP));
-        View bot = new View(c);
-        bot.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xC0000000, 0}));
-        controls.addView(bot, new FrameLayout.LayoutParams(-1, dp(100), Gravity.BOTTOM));
+        // Smooth cinema gradients (top + bottom)
+        View topGrad = new View(c);
+        topGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xC4000000, 0x40000000, 0x00000000}));
+        controls.addView(topGrad, new FrameLayout.LayoutParams(-1, dp(76), Gravity.TOP));
 
-        // top row: back + title
-        LinearLayout topRow = new LinearLayout(c);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = new ImageView(c);
-        back.setScaleType(ImageView.ScaleType.CENTER);
-        back.setImageDrawable(UI.icon(c, R.drawable.ic_back, 22, Color.WHITE));
+        View botGrad = new View(c);
+        botGrad.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xD9000000, 0x55000000, 0x00000000}));
+        controls.addView(botGrad, new FrameLayout.LayoutParams(-1, dp(104), Gravity.BOTTOM));
+
+        // ---- TOP BAR (Official YouTube layout: Back + Title + HD Badge + Playlist + Settings Gear) ----
+        topBar = new LinearLayout(c);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(10), dp(8), dp(10), dp(4));
+
+        ImageView back = iconGhost(R.drawable.ic_back, 20, 38);
         back.setOnClickListener(v -> host.onBack());
-        topRow.addView(back, new LinearLayout.LayoutParams(dp(44), dp(40)));
-        TextView ttl = txt(title, 14);
+        topBar.addView(back);
+
+        TextView ttl = txt(title, 14.5f);
+        ttl.setTypeface(titleFont());
         ttl.setSingleLine(true);
         ttl.setEllipsize(TextUtils.TruncateAt.END);
         ttl.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        topRow.addView(ttl, new LinearLayout.LayoutParams(0, -2, 1f));
-        playlistBtn = new ImageView(c);
-        playlistBtn.setScaleType(ImageView.ScaleType.CENTER);
-        playlistBtn.setImageDrawable(UI.icon(c, R.drawable.ic_playlist, 24, Color.WHITE));
+        LinearLayout.LayoutParams ttlLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ttlLp.leftMargin = dp(10);
+        ttlLp.rightMargin = dp(8);
+        topBar.addView(ttl, ttlLp);
+
+        hdBadge = txt("HD", 10);
+        hdBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+        hdBadge.setBackground(UI.box(RED_GLASS, dp(8), RED, dp(1)));
+        hdBadge.setTextColor(0xFFFFD9DC);
+        hdBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(-2, -2);
+        hbLp.rightMargin = dp(8);
+        topBar.addView(hdBadge, hbLp);
+
+        playlistBtn = iconGhost(R.drawable.ic_playlist, 20, 38);
         playlistBtn.setOnClickListener(v -> { if (onPlaylist != null) onPlaylist.run(); });
         playlistBtn.setVisibility(View.GONE);
-        topRow.addView(playlistBtn, new LinearLayout.LayoutParams(dp(48), dp(40)));
-        controls.addView(topRow, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        plLp.rightMargin = dp(8);
+        topBar.addView(playlistBtn, plLp);
 
-        // centre: -10s, play/pause, +10s
+        settingsBtn = iconGhost(R.drawable.ic_settings, 20, 38);
+        settingsBtn.setOnClickListener(v -> {
+            v.animate().rotationBy(60f).setDuration(240).setInterpolator(Motion.SMOOTH).withLayer().start();
+            showSettingsSheet();
+        });
+        topBar.addView(settingsBtn);
+
+        controls.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        // ---- CENTER TRANSPORT ROW (Prev, -10s, Hero Play/Pause, +10s, Next) ----
         LinearLayout center = new LinearLayout(c);
         center.setOrientation(LinearLayout.HORIZONTAL);
         center.setGravity(Gravity.CENTER);
+
+        prevBtn = iconRound(R.drawable.ic_skip_prev, 20, 40, false);
+        prevBtn.setOnClickListener(v -> { if (onPrev != null) onPrev.run(); });
+        prevBtn.setVisibility(View.GONE);
+
         FrameLayout b10 = skipButton(false);
         b10.setOnClickListener(v -> { skip(-10); scheduleHide(); });
-        playBtn = iconRound(R.drawable.ic_play, 28, 56);
+
+        playBtn = iconRound(R.drawable.ic_play, 30, 62, true);
         playBtn.setOnClickListener(v -> { togglePlay(); scheduleHide(); });
+
         FrameLayout f10 = skipButton(true);
         f10.setOnClickListener(v -> { skip(10); scheduleHide(); });
-        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(dp(44), dp(44));
-        m.setMargins(dp(18), 0, dp(18), 0);
-        center.addView(b10, m);
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(56), dp(56));
-        center.addView(playBtn, mp);
-        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(dp(44), dp(44));
-        m2.setMargins(dp(18), 0, dp(18), 0);
-        center.addView(f10, m2);
-        // previous / next lecture, shown only when there is one to go to
-        prevBtn = iconRound(R.drawable.ic_skip_prev, 22, 40);
-        prevBtn.setOnClickListener(v -> { if (onPrev != null) onPrev.run(); });
-        nextBtn = iconRound(R.drawable.ic_skip_next, 22, 40);
+
+        nextBtn = iconRound(R.drawable.ic_skip_next, 20, 40, false);
         nextBtn.setOnClickListener(v -> { if (onNext != null) onNext.run(); });
-        center.addView(prevBtn, 0, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        center.addView(nextBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        prevBtn.setVisibility(View.GONE);
         nextBtn.setVisibility(View.GONE);
+
+        LinearLayout.LayoutParams mPrev = new LinearLayout.LayoutParams(dp(40), dp(40));
+        mPrev.rightMargin = dp(12);
+        center.addView(prevBtn, mPrev);
+
+        LinearLayout.LayoutParams mSkipL = new LinearLayout.LayoutParams(dp(46), dp(46));
+        mSkipL.rightMargin = dp(18);
+        center.addView(b10, mSkipL);
+
+        center.addView(playBtn, new LinearLayout.LayoutParams(dp(62), dp(62)));
+
+        LinearLayout.LayoutParams mSkipR = new LinearLayout.LayoutParams(dp(46), dp(46));
+        mSkipR.leftMargin = dp(18);
+        center.addView(f10, mSkipR);
+
+        LinearLayout.LayoutParams mNext = new LinearLayout.LayoutParams(dp(40), dp(40));
+        mNext.leftMargin = dp(12);
+        center.addView(nextBtn, mNext);
+
         controls.addView(center, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        // lock button (left, middle)
-        lockBtn = iconRound(R.drawable.ic_lock, 18, 40);
-        lockBtn.setOnClickListener(v -> lock());
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START | Gravity.CENTER_VERTICAL);
-        lp.setMargins(dp(10), 0, 0, 0);
-        controls.addView(lockBtn, lp);
+        // ---- BOTTOM BAR (Official YouTube layout: Time + Quality/Speed Pills + Fullscreen ABOVE Red Seekbar) ----
+        bottomBar = new LinearLayout(c);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(dp(12), 0, dp(12), dp(6));
 
-        // bottom: time + seek bar, then speed / fit / fullscreen
-        LinearLayout bottom = new LinearLayout(c);
-        bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(10), 0, dp(10), dp(2));
+        LinearLayout infoRow = new LinearLayout(c);
+        infoRow.setOrientation(LinearLayout.HORIZONTAL);
+        infoRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout row1 = new LinearLayout(c);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setGravity(Gravity.CENTER_VERTICAL);
-        curTime = txt("00:00", 12);
-        durTime = txt("--:--", 12);
+        timeView = txt("00:00 / --:--", 12);
+        timeView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        infoRow.addView(timeView, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        speedBtn = pillLabel("1x", 40);
+        speedBtn.setOnClickListener(v -> showSpeedMenu());
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, dp(26));
+        spLp.rightMargin = dp(6);
+        infoRow.addView(speedBtn, spLp);
+
+        qualBtn = pillLabel("Auto", 48);
+        qualBtn.setOnClickListener(v -> showQualityMenu());
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, dp(26));
+        qLp.rightMargin = dp(6);
+        infoRow.addView(qualBtn, qLp);
+
+        fsBtn = iconGhost(R.drawable.ic_fullscreen, 19, 34);
+        fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
+        infoRow.addView(fsBtn);
+
+        bottomBar.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
+
         seek = new SeekBar(c);
         seek.setMax(1000);
-        seek.setProgressTintList(ColorStateList.valueOf(UI.TEAL));
-        seek.setThumbTintList(ColorStateList.valueOf(UI.TEAL));
-        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x66FFFFFF));
+        seek.setPadding(dp(6), dp(6), dp(6), dp(6));
+        seek.setProgressTintList(ColorStateList.valueOf(RED));
+        seek.setThumbTintList(ColorStateList.valueOf(RED));
+        seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x66FFFFFF));
+        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x3DFFFFFF));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                if (fromUser && dur > 0) curTime.setText(fmt(p / 1000f * dur));
+                if (fromUser && dur > 0) {
+                    float preview = p / 1000f * dur;
+                    setTimeText(preview, dur);
+                    showHud(fmt(preview) + " / " + fmt(dur), 0);
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {
                 userSeeking = true;
@@ -398,58 +502,40 @@ public class YtControls extends FrameLayout {
                     float t = sb.getProgress() / 1000f * dur;
                     mediaSeek(t);
                     pos = t;
+                    updateSeek();
                 }
+                h.removeCallbacks(hideHud);
+                h.postDelayed(hideHud, 300);
                 scheduleHide();
             }
         });
-        row1.addView(curTime, new LinearLayout.LayoutParams(dp(46), dp(32)));
-        row1.addView(seek, new LinearLayout.LayoutParams(0, dp(32), 1f));
-        row1.addView(durTime, new LinearLayout.LayoutParams(dp(46), dp(32)));
-        bottom.addView(row1, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(-1, dp(28));
+        skLp.topMargin = dp(2);
+        bottomBar.addView(seek, skLp);
 
-        LinearLayout row2 = new LinearLayout(c);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setGravity(Gravity.CENTER_VERTICAL);
-        speedBtn = pillLabel("1x", 46);
-        speedBtn.setOnClickListener(v -> showSpeedMenu());
-        qualBtn = pillLabel("Auto", 56);
-        qualBtn.setOnClickListener(v -> showQualityMenu());
-        fitBtn = pillLabel(FIT_NAMES[0], 56);
-        fitBtn.setOnClickListener(v -> cycleFit());
-        fsBtn = new ImageView(c);
-        fsBtn.setScaleType(ImageView.ScaleType.CENTER);
-        fsBtn.setImageDrawable(UI.icon(c, R.drawable.ic_fullscreen, 22, Color.WHITE));
-        fsBtn.setOnClickListener(v -> { host.toggleFullscreen(); scheduleHide(); });
-        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(-2, dp(28));
-        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-2, dp(28));
-        LinearLayout.LayoutParams sp3 = new LinearLayout.LayoutParams(-2, dp(28));
-        sp2.setMargins(dp(8), 0, 0, 0);
-        sp3.setMargins(dp(8), 0, 0, 0);
-        row2.addView(speedBtn, sp1);
-        row2.addView(qualBtn, sp2);
-        row2.addView(fitBtn, sp3);
-        row2.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
-        row2.addView(fsBtn, new LinearLayout.LayoutParams(dp(44), dp(32)));
-        bottom.addView(row2, new LinearLayout.LayoutParams(-1, -2));
-        controls.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-
+        controls.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         addView(controls, new FrameLayout.LayoutParams(-1, -1));
 
-        // shown only while the screen is locked (after a tap)
-        unlockBtn = iconRound(R.drawable.ic_unlock, 18, 40);
-        unlockBtn.setVisibility(View.GONE);
-        unlockBtn.setOnClickListener(v -> unlock());
-        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START | Gravity.CENTER_VERTICAL);
-        up.setMargins(dp(10), 0, 0, 0);
-        addView(unlockBtn, up);
+        // Official YouTube-style Lock Screen unlock pill (bottom-center)
+        unlockPill = txt("Screen locked • Tap to unlock", 12.5f);
+        unlockPill.setPadding(dp(16), dp(9), dp(16), dp(9));
+        unlockPill.setBackground(UI.box(0xD9161314, dp(22), RED, dp(1.2f)));
+        unlockPill.setForeground(UI.rippleOver(c, dp(22)));
+        UI.withIcon(unlockPill, R.drawable.ic_unlock, 16);
+        unlockPill.setVisibility(View.GONE);
+        unlockPill.setOnClickListener(v -> unlock());
+        Motion.press(unlockPill);
+        FrameLayout.LayoutParams up = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        up.bottomMargin = dp(20);
+        addView(unlockPill, up);
 
-        // feedback pill for gestures
-        hud = txt("", 14);
+        // Top frosted-glass HUD pill for 2x speed, brightness, volume, seek preview
+        hud = txt("", 13.5f);
         hud.setPadding(dp(16), dp(8), dp(16), dp(8));
-        hud.setBackground(UI.box(0xD8161314, dp(20), 0x66E53950, dp(1)));
+        hud.setBackground(UI.box(0xDF161314, dp(20), 0x80E53950, dp(1)));
         hud.setVisibility(View.GONE);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        hp.setMargins(0, dp(44), 0, 0);
+        hp.topMargin = dp(18);
         addView(hud, hp);
     }
 
@@ -468,8 +554,8 @@ public class YtControls extends FrameLayout {
         @Override public boolean onDoubleTap(MotionEvent e) {
             if (locked) return true;
             float x = e.getX() / Math.max(1, getWidth());
-            if (x < 0.4f) skip(-10);
-            else if (x > 0.6f) skip(10);
+            if (x < 0.4f) { skip(-10); flashSeek(false); }
+            else if (x > 0.6f) { skip(10); flashSeek(true); }
             else togglePlay();
             return true;
         }
@@ -478,8 +564,21 @@ public class YtControls extends FrameLayout {
             if (locked || mode != NONE) return;
             longPress = true;
             mediaSpeed(2f);
-            showHud("2x  \u25B6\u25B6", 0);
+            showHud("2x Speed  \u25B6\u25B6", 0);
         }
+    }
+
+    private void flashSeek(boolean forward) {
+        TextView v = forward ? rightFlash : leftFlash;
+        v.animate().cancel();
+        v.setAlpha(0f);
+        v.setScaleX(0.9f);
+        v.setScaleY(0.9f);
+        v.setVisibility(View.VISIBLE);
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).withLayer()
+                .withEndAction(() -> v.animate().alpha(0f).setStartDelay(220).setDuration(220).withLayer()
+                        .withEndAction(() -> v.setVisibility(View.GONE)).start())
+                .start();
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -525,7 +624,7 @@ public class YtControls extends FrameLayout {
             case SEEK:
                 seekTarget = clamp(seekBase + dx / Math.max(1, getWidth()) * 120f, 0f, dur);
                 float diff = seekTarget - seekBase;
-                showHud(fmt(seekTarget) + " / " + fmt(dur) + "   (" + (diff >= 0 ? "+" : "-")
+                showHud(fmt(seekTarget) + " / " + fmt(dur) + "  (" + (diff >= 0 ? "+" : "-")
                         + Math.abs((int) diff) + "s)", 0);
                 break;
             case BRIGHT: {
@@ -536,9 +635,8 @@ public class YtControls extends FrameLayout {
             }
             case VOL: {
                 float v = clamp(levelBase - dy / range, 0f, 1f);
-                int vol = Math.round(v * maxVol);
-                audio.setStreamVolume(AudioManager.STREAM_MUSIC, vol, 0);
-                showHud("Volume " + Math.round(100f * vol / maxVol) + "%", 0);
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v * maxVol), 0);
+                showHud("Volume " + Math.round(v * 100) + "%", 0);
                 break;
             }
             default:
@@ -547,7 +645,7 @@ public class YtControls extends FrameLayout {
     }
 
     private void endGesture() {
-        if (mode == SEEK && dur > 0) {
+        if (mode == SEEK) {
             mediaSeek(seekTarget);
             pos = seekTarget;
             updateSeek();
@@ -558,12 +656,12 @@ public class YtControls extends FrameLayout {
         }
         if (hud.getVisibility() == View.VISIBLE) {
             h.removeCallbacks(hideHud);
-            h.postDelayed(hideHud, 500);
+            h.postDelayed(hideHud, 450);
         }
         mode = NONE;
     }
 
-    // ------------------------------------------------------------------ actions
+    // ------------------------------------------------------------------ actions & YouTube Settings Sheet
 
     private void togglePlay() {
         if (ended) {
@@ -584,7 +682,7 @@ public class YtControls extends FrameLayout {
     private void skip(int sec) {
         float t = pos + sec;
         t = dur > 0 ? clamp(t, 0f, dur) : Math.max(0f, t);
-        if (yt != null) yt.seekBy(sec);   // relative to the real position, never to a stale one
+        if (yt != null) yt.seekBy(sec);
         else mediaSeek(t);
         pos = t;
         updateSeek();
@@ -599,19 +697,77 @@ public class YtControls extends FrameLayout {
         showHud("Speed " + speedLabel(sp), 700);
     }
 
-    /** A list of every speed, up to 4x (YouTube's own player stops at 2x). */
+    private String currentQualitySummary() {
+        if (streamQualLabels != null && streamQualIdx >= 0 && streamQualIdx < streamQualLabels.length) {
+            return streamQualLabels[streamQualIdx];
+        }
+        if (yt != null) return YT_QUALITY[ytQualityIdx];
+        return exoQualityHeight > 0 ? (exoQualityHeight + "p") : "Auto";
+    }
+
+    private String currentSpeedSummary() {
+        float sp = SPEEDS[speedIdx];
+        return sp == 1f ? "Normal (1x)" : speedLabel(sp);
+    }
+
+    /** Official YouTube-style Settings Menu (Quality, Speed, Screen Fit, Lock Screen). */
+    private void showSettingsSheet() {
+        h.removeCallbacks(autoHide);
+        String[] items = {"Quality", "Playback speed", "Screen fit", "Lock screen"};
+        String[] subs = {
+                currentQualitySummary(),
+                currentSpeedSummary(),
+                FIT_NAMES[fitMode] + " mode",
+                "Disable touch controls while watching"
+        };
+        GlassDialog.menu(act, "Player Settings", items, subs, -1, idx -> {
+            if (idx == 0) showQualityMenu();
+            else if (idx == 1) showSpeedMenu();
+            else if (idx == 2) showFitMenu();
+            else if (idx == 3) lock();
+        });
+    }
+
+    private void showFitMenu() {
+        h.removeCallbacks(autoHide);
+        String[] subs = {
+                "Original aspect ratio (no crop)",
+                "Fill screen edge-to-edge",
+                "Stretch to full display"
+        };
+        GlassDialog.menu(act, "Screen Fit", FIT_NAMES, subs, fitMode, i -> {
+            applyFit(i);
+            scheduleHide();
+        });
+    }
+
+    private void applyFit(int modeIdx) {
+        fitMode = modeIdx % FIT_NAMES.length;
+        if (yt != null) yt.setFitMode(fitMode);
+        else if (exoView != null) {
+            int[] modes = {AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                    AspectRatioFrameLayout.RESIZE_MODE_FILL};
+            exoView.setResizeMode(modes[fitMode]);
+        }
+        showHud("Screen: " + FIT_NAMES[fitMode], 700);
+    }
+
     private void showSpeedMenu() {
         h.removeCallbacks(autoHide);
         int max = yt != null ? (int) (YT_MAX_SPEED * 100) : 400;
         List<Float> list = new ArrayList<>();
         for (float sp : SPEEDS) if ((int) (sp * 100) <= max) list.add(sp);
         String[] names = new String[list.size()];
+        String[] subs = new String[list.size()];
         int checked = 0;
         for (int i = 0; i < names.length; i++) {
-            names[i] = list.get(i) == 1f ? "Normal" : speedLabel(list.get(i));
-            if (list.get(i) == SPEEDS[speedIdx]) checked = i;
+            float sp = list.get(i);
+            names[i] = sp == 1f ? "Normal (1x)" : speedLabel(sp);
+            subs[i] = sp < 1f ? "Slower playback" : sp == 1f ? "Default speed" : "Faster revision";
+            if (sp == SPEEDS[speedIdx]) checked = i;
         }
-        GlassDialog.menu(act, yt != null ? "Playback speed (YouTube max 2x)" : "Playback speed", names, checked, i -> {
+        GlassDialog.menu(act, yt != null ? "Playback Speed (Max 2x)" : "Playback Speed", names, subs, checked, i -> {
             applySpeed(list.get(i));
             scheduleHide();
         });
@@ -651,7 +807,6 @@ public class YtControls extends FrameLayout {
             return;
         }
         if (exo == null) return;
-        // collect the video qualities this file or stream really contains
         final List<Integer> heights = new ArrayList<>();
         final List<TrackSelectionOverride> overrides = new ArrayList<>();
         for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
@@ -667,7 +822,7 @@ public class YtControls extends FrameLayout {
             }
         }
         if (heights.size() < 2) {
-            showHud(heights.isEmpty() ? "Quality is not available yet" : "This video has only one quality (" + heights.get(0) + "p)", 1600);
+            showHud(heights.isEmpty() ? "Quality is not available yet" : "Single quality (" + heights.get(0) + "p)", 1400);
             scheduleHide();
             return;
         }
@@ -701,20 +856,6 @@ public class YtControls extends FrameLayout {
         });
     }
 
-    private void cycleFit() {
-        fitMode = (fitMode + 1) % FIT_NAMES.length;
-        if (yt != null) yt.setFitMode(fitMode);
-        else if (exoView != null) {
-            int[] modes = {AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                    AspectRatioFrameLayout.RESIZE_MODE_FILL};
-            exoView.setResizeMode(modes[fitMode]);
-        }
-        fitBtn.setText(FIT_NAMES[fitMode]);
-        showHud(FIT_NAMES[fitMode], 700);
-        scheduleHide();
-    }
-
     private void lock() {
         locked = true;
         hideControls();
@@ -725,15 +866,18 @@ public class YtControls extends FrameLayout {
     private void unlock() {
         locked = false;
         h.removeCallbacks(hideUnlock);
-        unlockBtn.setVisibility(View.GONE);
+        unlockPill.setVisibility(View.GONE);
         showHud("Screen unlocked", 700);
         showControls();
     }
 
     private void showUnlock() {
-        unlockBtn.setVisibility(View.VISIBLE);
+        unlockPill.animate().cancel();
+        unlockPill.setAlpha(0f);
+        unlockPill.setVisibility(View.VISIBLE);
+        unlockPill.animate().alpha(1f).setDuration(160).withLayer().start();
         h.removeCallbacks(hideUnlock);
-        h.postDelayed(hideUnlock, 2500);
+        h.postDelayed(hideUnlock, 2800);
     }
 
     private void showControls() {
@@ -743,8 +887,12 @@ public class YtControls extends FrameLayout {
         if (controls.getVisibility() != View.VISIBLE) {
             controls.setAlpha(0f);
             controls.setVisibility(View.VISIBLE);
+            topBar.setTranslationY(-dp(6));
+            bottomBar.setTranslationY(dp(6));
         }
         controls.animate().alpha(1f).setDuration(180).withLayer().start();
+        topBar.animate().translationY(0f).setDuration(200).setInterpolator(Motion.SMOOTH).withLayer().start();
+        bottomBar.animate().translationY(0f).setDuration(200).setInterpolator(Motion.SMOOTH).withLayer().start();
         scheduleHide();
     }
 
@@ -752,6 +900,8 @@ public class YtControls extends FrameLayout {
         shown = false;
         h.removeCallbacks(autoHide);
         controls.animate().cancel();
+        topBar.animate().translationY(-dp(6)).setDuration(150).withLayer().start();
+        bottomBar.animate().translationY(dp(6)).setDuration(150).withLayer().start();
         controls.animate().alpha(0f).setDuration(160).withLayer()
                 .withEndAction(() -> { if (!shown) controls.setVisibility(View.GONE); }).start();
     }
@@ -762,8 +912,13 @@ public class YtControls extends FrameLayout {
     }
 
     private void showHud(String text, long hideAfterMs) {
+        hud.animate().cancel();
         hud.setText(text);
-        hud.setVisibility(View.VISIBLE);
+        if (hud.getVisibility() != View.VISIBLE) {
+            hud.setAlpha(0f);
+            hud.setVisibility(View.VISIBLE);
+        }
+        hud.animate().alpha(1f).setDuration(120).withLayer().start();
         h.removeCallbacks(hideHud);
         if (hideAfterMs > 0) h.postDelayed(hideHud, hideAfterMs);
     }
@@ -771,12 +926,20 @@ public class YtControls extends FrameLayout {
     // ------------------------------------------------------------------ state -> views
 
     private void updatePlayIcon() {
-        playBtn.setImageDrawable(UI.icon(getContext(), ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play), 28, Color.WHITE));
+        playBtn.setImageDrawable(UI.icon(getContext(), ended ? R.drawable.ic_replay : (playing ? R.drawable.ic_pause : R.drawable.ic_play), 30, Color.WHITE));
+    }
+
+    private void setTimeText(float current, float total) {
+        String cStr = fmt(current);
+        String dStr = total > 0 ? fmt(total) : "--:--";
+        SpannableString ss = new SpannableString(cStr + " / " + dStr);
+        ss.setSpan(new ForegroundColorSpan(Color.WHITE), 0, cStr.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new ForegroundColorSpan(0x99FFFFFF), cStr.length(), ss.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        timeView.setText(ss);
     }
 
     private void updateSeek() {
-        curTime.setText(fmt(pos));
-        durTime.setText(dur > 0 ? fmt(dur) : "--:--");
+        setTimeText(pos, dur);
         seek.setProgress(dur > 0 ? (int) (clamp(pos / dur, 0f, 1f) * 1000) : 0);
     }
 
