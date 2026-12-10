@@ -24,6 +24,7 @@ internal val SUPPORTED_SITES: List<SupportedSite> = listOf(
     SupportedSite("twitch", "Twitch", "Video", "VODs, Clips & Streams", 0xFF9146FF, 0xFF6B28D9, "Tw"),
     SupportedSite("soundcloud", "SoundCloud", "Audio", "Tracks & Playlists", 0xFFFF5500, 0xFFE04000, ""),
     SupportedSite("telegram", "Telegram", "Social", "Public t.me Videos", 0xFF26A5E4, 0xFF1B86BD, ""),
+    SupportedSite("terabox", "TeraBox", "Files", "terabox.com / 1024terabox", 0xFF0078FF, 0xFF0052CC, "TB"),
     SupportedSite("googledrive", "Google Drive", "Files", "Public Drive Links", 0xFF1FA463, 0xFF4285F4, ""),
     SupportedSite("hotstar", "JioHotstar", "TV & News", "hotstar.com", 0xFF0F1014, 0xFF1F80E0, "JH"),
     SupportedSite("jiosaavn", "JioSaavn", "Audio", "jiosaavn.com", 0xFF2BC5B4, 0xFF159A8C, "JS"),

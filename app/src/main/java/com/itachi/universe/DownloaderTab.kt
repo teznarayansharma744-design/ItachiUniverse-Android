@@ -261,8 +261,38 @@ fun DownloaderPage(activity: BaseActivity) {
         Toast.makeText(ctx, "Downloading privately inside app...", Toast.LENGTH_SHORT).show()
     }
 
-    fun runDownloadAndPlayFlow(rawUrl: String) {
-        extractAllQualities(rawUrl) { title, site, quals ->
+    fun validatedUrlOrToast(): String? {
+        val clean = urlInput.trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            Toast.makeText(ctx, "Please paste a valid http/https video link first.", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        return clean
+    }
+
+    fun runPlayVideoFlow() {
+        val clean = validatedUrlOrToast() ?: return
+        extractAllQualities(clean) { title, site, quals ->
+            if (quals.size == 1) {
+                openInAppPlayer(ctx, quals[0].playableUrl(), title, "${quals[0].label} • $site")
+                return@extractAllQualities
+            }
+            val names = quals.map { it.label }.toTypedArray()
+            val subs = quals.map { q ->
+                val sz = if (q.size.isNotEmpty()) "${q.size} • " else ""
+                val fmt = if (q.ext.equals("m3u8", true)) "HLS Stream" else q.ext.uppercase()
+                "${sz}${fmt} • Play online"
+            }.toTypedArray()
+            GlassDialog.menu(activity, "Choose Quality to Play", names, subs, 0) { idx ->
+                val picked = quals[idx]
+                openInAppPlayer(ctx, picked.playableUrl(), title, "${picked.label} • $site")
+            }
+        }
+    }
+
+    fun runDownloadOnlyFlow() {
+        val clean = validatedUrlOrToast() ?: return
+        extractAllQualities(clean) { title, site, quals ->
             if (quals.size == 1) {
                 startPrivateDownload(quals[0], title, site, openStatus = true)
                 return@extractAllQualities
@@ -273,39 +303,19 @@ fun DownloaderPage(activity: BaseActivity) {
                 val fmt = if (q.ext.equals("m3u8", true)) "HLS -> Video" else q.ext.uppercase()
                 "${sz}${fmt} • Private in-app download"
             }.toTypedArray()
-            GlassDialog.menu(activity, "Choose Quality", names, subs, 0) { idx ->
+            GlassDialog.menu(activity, "Choose Quality to Download", names, subs, 0) { idx ->
                 startPrivateDownload(quals[idx], title, site, openStatus = true)
             }
         }
     }
 
-    fun runExtractStreamUrlFlow(rawUrl: String) {
+    fun runExtractStreamUrlFlow() {
+        val clean = validatedUrlOrToast() ?: return
         extractedStreams = emptyList()
-        extractAllQualities(rawUrl) { title, site, quals ->
+        extractAllQualities(clean) { title, site, quals ->
             extractedTitle = title
             extractedSite = site
             extractedStreams = quals
-        }
-    }
-
-    fun onDownloadClicked() {
-        val clean = urlInput.trim()
-        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
-            Toast.makeText(ctx, "Please paste a valid http/https video link first.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        GlassDialog.menu(
-            activity,
-            "Choose Action",
-            arrayOf("Download & Play Video", "Extract Stream URL"),
-            arrayOf(
-                "Saves privately inside app (Gallery export option in Status)",
-                "Extracts original direct stream URLs instantly to play or copy",
-            ),
-            0,
-        ) { pick ->
-            if (pick == 0) runDownloadAndPlayFlow(clean)
-            else runExtractStreamUrlFlow(clean)
         }
     }
 
@@ -401,7 +411,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                 OutlinedTextField(
                                     value = urlInput,
                                     onValueChange = { urlInput = it },
-                                    placeholder = { Text("https://youtube.com/... or TikTok, IG, Pinterest", fontSize = 13.sp) },
+                                    placeholder = { Text("YouTube, TikTok, Telegram, TeraBox, IG...", fontSize = 13.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -421,10 +431,11 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 Toast.makeText(ctx, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                                             }
                                         },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Text("Paste", fontWeight = FontWeight.SemiBold)
+                                        Text("Paste Link", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                     if (urlInput.isNotEmpty()) {
                                         OutlinedButton(
@@ -433,24 +444,53 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 errorMsg = null
                                                 extractedStreams = emptyList()
                                             },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                         ) {
-                                            Text("Clear")
+                                            Text("Clear", fontSize = 12.5.sp)
                                         }
                                     }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                // 3 Separate Direct Buttons: Play Video | Download | Stream URL
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
                                     Button(
-                                        onClick = { onDownloadClicked() },
+                                        onClick = { runPlayVideoFlow() },
                                         enabled = !busy,
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(13.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = cs.primary,
                                             contentColor = cs.onPrimary,
                                         ),
-                                        modifier = Modifier.weight(1.4f),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f),
                                     ) {
-                                        MIcon(R.drawable.m_download, cs.onPrimary, 17.dp)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Download", fontWeight = FontWeight.Bold)
+                                        Text("Play Video", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = { runDownloadOnlyFlow() },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(13.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = cs.secondaryContainer,
+                                            contentColor = cs.onSecondaryContainer,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text("Download", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { runExtractStreamUrlFlow() },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(13.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text("Stream URL", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
