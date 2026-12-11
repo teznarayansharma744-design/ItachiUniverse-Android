@@ -36,6 +36,7 @@ public final class YouTubeExtractor {
     public static final String ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
     private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
     private static final String TV_EMBED_UA = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
+    private static final String WEB_EMBED_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static volatile String lastWorkingUa = ANDROID_VR_UA;
 
     public static String activeUa() { return lastWorkingUa; }
@@ -56,6 +57,8 @@ public final class YouTubeExtractor {
         if (filterPlayable(b, TV_EMBED_UA)) { lastWorkingUa = TV_EMBED_UA; return b; }
         b = tryIos(videoId);
         if (filterPlayable(b, IOS_UA)) { lastWorkingUa = IOS_UA; return b; }
+        b = tryWebEmbedded(videoId);
+        if (filterPlayable(b, WEB_EMBED_UA)) { lastWorkingUa = WEB_EMBED_UA; return b; }
         b = tryAndroid(videoId);
         if (filterPlayable(b, ANDROID_UA)) { lastWorkingUa = ANDROID_UA; return b; }
         return null;
@@ -105,6 +108,15 @@ public final class YouTubeExtractor {
         return fetchClient(videoId, client, "85", "2.0", TV_EMBED_UA);
     }
 
+    private static Models.StreamBundle tryWebEmbedded(String videoId) {
+        JsonObject client = new JsonObject();
+        client.addProperty("clientName", "WEB_EMBEDDED_PLAYER");
+        client.addProperty("clientVersion", "1.20250310.01.00");
+        client.addProperty("hl", "en");
+        client.addProperty("gl", "IN");
+        return fetchClient(videoId, client, "56", "1.20250310.01.00", WEB_EMBED_UA);
+    }
+
     private static Models.StreamBundle tryAndroidVr(String videoId) {
         JsonObject client = new JsonObject();
         client.addProperty("clientName", "ANDROID_VR");
@@ -147,6 +159,11 @@ public final class YouTubeExtractor {
         try {
             JsonObject context = new JsonObject();
             context.add("client", clientObj);
+            if (clientObj.has("clientName") && clientObj.get("clientName").getAsString().contains("EMBEDDED")) {
+                JsonObject tp = new JsonObject();
+                tp.addProperty("embedUrl", "https://www.youtube.com/");
+                context.add("thirdParty", tp);
+            }
             JsonObject payload = new JsonObject();
             payload.addProperty("videoId", videoId);
             payload.addProperty("contentCheckOk", true);

@@ -40,8 +40,9 @@ object PrivateDownloads {
         val ext: String,
         val directUrl: String,
         val streamUrl: String,
+        val downloadUrl: String = "",
         val filePath: String = "",
-        val status: String = "downloading", // downloading, completed, failed, cancelled
+        val status: String = "downloading", // downloading, paused, completed, failed, cancelled
         val percent: Int = 0,
         val downloadedBytes: Long = 0L,
         val totalBytes: Long = 0L,
@@ -84,6 +85,7 @@ object PrivateDownloads {
     private val lock = Any()
     private val itemsList = ArrayList<Item>()
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val pauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val listeners = ConcurrentHashMap.newKeySet<() -> Unit>()
     private var loaded = false
 
@@ -115,9 +117,9 @@ object PrivateDownloads {
                     if (parsed != null) {
                         itemsList.clear()
                         for (it in parsed) {
-                            // If app was killed mid-download, mark interrupted download as failed
+                            // If app was killed mid-download, mark as paused so user can Resume
                             val fixed = if (it.status == "downloading") {
-                                it.copy(status = "failed", error = "Interrupted when app closed.")
+                                it.copy(status = "paused", detail = "Paused (tap Resume)", error = "")
                             } else if (it.status == "completed" && it.localUriString().isEmpty()) {
                                 continue
                             } else {
@@ -167,9 +169,40 @@ object PrivateDownloads {
         notifyListeners()
     }
 
+    fun pauseDownload(ctx: Context, id: String) {
+        val appCtx = ctx.applicationContext
+        ensureLoaded(appCtx)
+        pauseFlags[id]?.set(true)
+        updateItem(appCtx, id, persist = true) {
+            if (it.status == "downloading") it.copy(status = "paused", detail = "Paused") else it
+        }
+    }
+
+    fun resumeDownload(ctx: Context, id: String) {
+        val appCtx = ctx.applicationContext
+        ensureLoaded(appCtx)
+        val item = synchronized(lock) { itemsList.firstOrNull { it.id == id } } ?: return
+        if (item.status == "downloading" || item.status == "completed") return
+        val outFile = item.localFile() ?: File(vaultDir(appCtx), "dl_${id}.${item.ext.ifEmpty { "mp4" }}")
+        val cancel = AtomicBoolean(false)
+        val pause = AtomicBoolean(false)
+        cancelFlags[id] = cancel
+        pauseFlags[id] = pause
+        updateItem(appCtx, id, persist = true) {
+            it.copy(status = "downloading", detail = "Resuming...", error = "", filePath = outFile.absolutePath)
+        }
+        val primaryUrl = item.downloadUrl.ifEmpty { item.streamUrl }.ifEmpty { item.directUrl }
+        val fallbackUrl = if (item.directUrl.isNotEmpty() && item.directUrl != primaryUrl) item.directUrl else ""
+        val isHlsHint = item.ext.equals("m3u8", ignoreCase = true) ||
+            primaryUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
+            item.directUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        launchDownloadWorker(appCtx, id, primaryUrl, fallbackUrl, isHlsHint, outFile, cancel, pause)
+    }
+
     fun cancelOrDelete(ctx: Context, id: String) {
         ensureLoaded(ctx)
         cancelFlags[id]?.set(true)
+        pauseFlags[id]?.set(false)
         var fileToDel: File? = null
         synchronized(lock) {
             val idx = itemsList.indexOfFirst { it.id == id }
@@ -216,6 +249,7 @@ object PrivateDownloads {
             ext = cleanExt,
             directUrl = directUrl.ifEmpty { streamUrl },
             streamUrl = streamUrl.ifEmpty { directUrl },
+            downloadUrl = downloadUrl.ifEmpty { streamUrl }.ifEmpty { directUrl },
             filePath = outFile.absolutePath,
             status = "downloading",
             percent = 0,
@@ -223,32 +257,46 @@ object PrivateDownloads {
             mediaType = mediaType.ifEmpty { "file" },
         )
         val cancel = AtomicBoolean(false)
+        val pause = AtomicBoolean(false)
         cancelFlags[id] = cancel
+        pauseFlags[id] = pause
         synchronized(lock) {
             itemsList.add(0, item)
             saveIndexLocked(appCtx)
         }
         notifyListeners()
 
-        // Prefer backend zero-storage pass-through URL (handles TikTok/Pinterest headers + proxy!),
-        // fall back to directUrl if downloadUrl is empty (e.g. on-device YouTube).
         val primaryUrl = downloadUrl.ifEmpty { streamUrl }.ifEmpty { directUrl }
         val fallbackUrl = if (directUrl.isNotEmpty() && directUrl != primaryUrl) directUrl else ""
         val isHlsHint = ext.equals("m3u8", ignoreCase = true) ||
             primaryUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true) ||
             directUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
 
+        launchDownloadWorker(appCtx, id, primaryUrl, fallbackUrl, isHlsHint, outFile, cancel, pause)
+        return id
+    }
+
+    private fun launchDownloadWorker(
+        appCtx: Context,
+        id: String,
+        primaryUrl: String,
+        fallbackUrl: String,
+        isHlsHint: Boolean,
+        outFile: File,
+        cancel: AtomicBoolean,
+        pause: AtomicBoolean,
+    ) {
         pool.execute {
             try {
                 if (isHlsHint) {
-                    downloadHlsToFile(appCtx, id, primaryUrl, outFile, cancel)
+                    downloadHlsToFile(appCtx, id, primaryUrl, outFile, cancel, pause)
                 } else {
                     try {
-                        downloadHttpToFile(appCtx, id, primaryUrl, outFile, cancel)
+                        downloadHttpToFile(appCtx, id, primaryUrl, outFile, cancel, pause)
                     } catch (firstErr: Exception) {
-                        if (cancel.get()) throw firstErr
+                        if (cancel.get() || pause.get()) throw firstErr
                         if (fallbackUrl.isNotEmpty()) {
-                            downloadHttpToFile(appCtx, id, fallbackUrl, outFile, cancel)
+                            downloadHttpToFile(appCtx, id, fallbackUrl, outFile, cancel, pause)
                         } else {
                             throw firstErr
                         }
@@ -256,6 +304,14 @@ object PrivateDownloads {
                 }
                 if (cancel.get()) {
                     try { outFile.delete() } catch (_: Exception) {}
+                    return@execute
+                }
+                if (pause.get()) {
+                    val curSize = if (outFile.exists()) outFile.length() else 0L
+                    updateItem(appCtx, id, persist = true) {
+                        val pct = if (it.totalBytes > 0L) ((curSize * 100L) / it.totalBytes).toInt().coerceIn(0, 99) else it.percent
+                        it.copy(status = "paused", percent = pct, downloadedBytes = curSize, detail = "Paused")
+                    }
                     return@execute
                 }
                 val finalSize = outFile.length()
@@ -271,21 +327,29 @@ object PrivateDownloads {
                     )
                 }
             } catch (e: Exception) {
-                try { outFile.delete() } catch (_: Exception) {}
-                if (!cancel.get()) {
-                    val msg = (e.message ?: "Download failed").take(140)
+                if (pause.get()) {
+                    val curSize = if (outFile.exists()) outFile.length() else 0L
                     updateItem(appCtx, id, persist = true) {
-                        it.copy(status = "failed", error = msg)
+                        it.copy(status = "paused", downloadedBytes = curSize, detail = "Paused")
+                    }
+                } else {
+                    if (!cancel.get()) {
+                        val msg = (e.message ?: "Download failed").take(140)
+                        updateItem(appCtx, id, persist = true) {
+                            it.copy(status = "failed", error = msg)
+                        }
+                    } else {
+                        try { outFile.delete() } catch (_: Exception) {}
                     }
                 }
             } finally {
                 cancelFlags.remove(id)
+                pauseFlags.remove(id)
             }
         }
-        return id
     }
 
-    private fun openConn(urlStr: String, timeoutMs: Int = 25000): HttpURLConnection {
+    private fun openConn(urlStr: String, timeoutMs: Int = 25000, rangeStart: Long = 0L): HttpURLConnection {
         var current = urlStr
         for (hop in 0 until 6) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
@@ -295,6 +359,9 @@ object PrivateDownloads {
                 val ua = if (current.contains("googlevideo.com", ignoreCase = true)) YouTubeExtractor.activeUa() else CHROME_UA
                 setRequestProperty("User-Agent", ua)
                 setRequestProperty("Accept", "*/*")
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
+                }
             }
             val code = conn.responseCode
             if (code in 300..399) {
@@ -319,10 +386,19 @@ object PrivateDownloads {
         urlStr: String,
         outFile: File,
         cancel: AtomicBoolean,
+        pause: AtomicBoolean,
     ) {
-        val conn = openConn(urlStr)
+        val existingBytes = if (outFile.exists()) outFile.length() else 0L
+        var conn = openConn(urlStr, rangeStart = existingBytes)
+        var appendMode = existingBytes > 0L && conn.responseCode == 206
+        if (existingBytes > 0L && conn.responseCode == 416) {
+            conn.disconnect()
+            conn = openConn(urlStr, rangeStart = 0L)
+            appendMode = false
+        }
         val ctype = (conn.contentType ?: "").lowercase()
-        val total = conn.contentLengthLong
+        val respLen = conn.contentLengthLong
+        val total = if (appendMode && respLen > 0L) existingBytes + respLen else respLen
         try {
             val input: InputStream = conn.inputStream
             val firstBuf = ByteArray(4096)
@@ -331,20 +407,20 @@ object PrivateDownloads {
 
             // Auto-detect HLS (.m3u8) even if server didn't tag ext="m3u8" (e.g. Pinterest!)
             val headStr = String(firstBuf, 0, minOf(firstRead, 64), Charsets.UTF_8).trimStart()
-            if (ctype.contains("mpegurl") || headStr.startsWith("#EXTM3U")) {
+            if (!appendMode && (ctype.contains("mpegurl") || headStr.startsWith("#EXTM3U"))) {
                 val rest = input.readBytes()
                 val fullText = String(firstBuf, 0, firstRead, Charsets.UTF_8) + String(rest, Charsets.UTF_8)
                 conn.disconnect()
-                downloadHlsPlaylistText(ctx, id, conn.url.toString(), fullText, outFile, cancel)
+                downloadHlsPlaylistText(ctx, id, conn.url.toString(), fullText, outFile, cancel, pause)
                 return
             }
 
-            BufferedOutputStream(FileOutputStream(outFile), 65536).use { out ->
+            BufferedOutputStream(FileOutputStream(outFile, appendMode), 65536).use { out ->
                 out.write(firstBuf, 0, firstRead)
-                var downloaded = firstRead.toLong()
+                var downloaded = (if (appendMode) existingBytes else 0L) + firstRead.toLong()
                 val buf = ByteArray(65536)
                 var lastUi = 0L
-                while (!cancel.get()) {
+                while (!cancel.get() && !pause.get()) {
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
@@ -358,6 +434,7 @@ object PrivateDownloads {
                                 percent = pct,
                                 downloadedBytes = downloaded,
                                 totalBytes = if (total > 0L) total else 0L,
+                                detail = "",
                             )
                         }
                     }
@@ -375,6 +452,7 @@ object PrivateDownloads {
         playlistUrl: String,
         outFile: File,
         cancel: AtomicBoolean,
+        pause: AtomicBoolean,
     ) {
         val conn = openConn(playlistUrl)
         val text = try {
@@ -382,7 +460,7 @@ object PrivateDownloads {
         } finally {
             conn.disconnect()
         }
-        downloadHlsPlaylistText(ctx, id, conn.url.toString(), text, outFile, cancel)
+        downloadHlsPlaylistText(ctx, id, conn.url.toString(), text, outFile, cancel, pause)
     }
 
     private fun downloadHlsPlaylistText(
@@ -392,6 +470,7 @@ object PrivateDownloads {
         playlistText: String,
         outFile: File,
         cancel: AtomicBoolean,
+        pause: AtomicBoolean,
     ) {
         var currentBase = baseUrl
         var lines = playlistText.trimStart('\uFEFF').lines()
@@ -445,11 +524,11 @@ object PrivateDownloads {
         BufferedOutputStream(FileOutputStream(outFile), 65536).use { out ->
             val buf = ByteArray(32768)
             for ((idx, segUrl) in segments.withIndex()) {
-                if (cancel.get()) return
+                if (cancel.get() || pause.get()) return
                 val sc = openConn(segUrl, timeoutMs = 20000)
                 try {
                     sc.inputStream.use { ins ->
-                        while (!cancel.get()) {
+                        while (!cancel.get() && !pause.get()) {
                             val n = ins.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
