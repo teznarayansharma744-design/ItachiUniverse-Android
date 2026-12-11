@@ -81,6 +81,9 @@ private val PRESET_SITES = listOf(
     "reddit" to "Reddit",
     "xhamster" to "xHamster",
     "telegram" to "Telegram",
+    "douyin" to "Douyin",
+    "xiaohongshu" to "RedNote",
+    "kuaishou" to "Kuaishou",
     "custom" to "+ Custom App",
 )
 

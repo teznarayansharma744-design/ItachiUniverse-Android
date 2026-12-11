@@ -145,12 +145,16 @@ private fun openInAppPlayer(
     title: String,
     subtitle: String,
     qualities: List<DlQuality> = emptyList(),
+    audioUrl: String = "",
 ) {
     val i = Intent(ctx, PlayerActivity::class.java)
     i.putExtra("id", -1)
     i.putExtra("direct_url", streamUrl)
     i.putExtra("title", title.ifEmpty { "Stream Video" })
     i.putExtra("subtitle", subtitle)
+    if (audioUrl.isNotEmpty()) {
+        i.putExtra("stream_audio_url", audioUrl)
+    }
     if (qualities.isNotEmpty()) {
         val arr = JsonArray()
         for (q in qualities) {
@@ -158,7 +162,8 @@ private fun openInAppPlayer(
             if (u.isEmpty()) continue
             val o = JsonObject()
             o.addProperty("key", q.formatId)
-            o.addProperty("kind", if (q.kind == "video") "combined" else q.kind.ifEmpty { "combined" })
+            val resolvedKind = if (q.kind == "video" && audioUrl.isEmpty()) "combined" else q.kind.ifEmpty { "combined" }
+            o.addProperty("kind", resolvedKind)
             o.addProperty("label", q.label.ifEmpty { "Auto" })
             o.addProperty("height", inferHeightFromLabel(q.label))
             o.addProperty("ext", q.ext.ifEmpty { "mp4" })
@@ -220,6 +225,7 @@ fun DownloaderPage(activity: BaseActivity) {
     var extractedMediaType by remember { mutableStateOf("video") }
     var extractedExt by remember { mutableStateOf("mp4") }
     var extractedStreams by remember { mutableStateOf<List<DlQuality>>(emptyList()) }
+    var extractedAudioUrl by remember { mutableStateOf("") }
 
     // Private in-app downloads (persisted across app restarts, never saved straight to Gallery!)
     var tasks by remember { mutableStateOf(PrivateDownloads.snapshot(ctx)) }
@@ -263,6 +269,7 @@ fun DownloaderPage(activity: BaseActivity) {
                         obj.addProperty("site", "YouTube (Original)")
                         obj.addProperty("media_type", "video")
                         obj.addProperty("file_ext", "mp4")
+                        if (!local.audioUrl.isNullOrEmpty()) obj.addProperty("audio_url", local.audioUrl)
                         val arr = JsonArray()
                         for (s in local.streams) {
                             val item = JsonObject()
@@ -300,6 +307,7 @@ fun DownloaderPage(activity: BaseActivity) {
                         extractedSite = site
                         extractedExt = ext
                         extractedMediaType = mType
+                        extractedAudioUrl = Models.str(d, "audio_url")
                         extractedStreams = list
                     }
                 }
@@ -330,11 +338,14 @@ fun DownloaderPage(activity: BaseActivity) {
     }
 
     fun validatedUrlOrToast(): String? {
-        val clean = urlInput.trim()
+        val raw = urlInput.trim()
+        val match = Regex("https?://[^\\s<>\"'\\]\\)）}]+", RegexOption.IGNORE_CASE).find(raw)
+        val clean = match?.value?.trimEnd('.', ',', ';', ':', '!', '?', '，', '。', '；', '：', '！', '？') ?: raw
         if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
             Toast.makeText(ctx, "Please paste a valid http/https link first.", Toast.LENGTH_SHORT).show()
             return null
         }
+        if (clean != raw) urlInput = clean
         return clean
     }
 
@@ -347,6 +358,7 @@ fun DownloaderPage(activity: BaseActivity) {
             title = extractedTitle,
             subtitle = extractedSite,
             qualities = extractedStreams,
+            audioUrl = extractedAudioUrl,
         )
     }
 

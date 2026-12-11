@@ -93,6 +93,7 @@ public class PlayerActivity extends BaseActivity {
     private String playerMode = "default";
     private String directPlayUrl = null;
     private String directQualitiesJson = null;
+    private String directAudioUrl = null;
     private Models.StreamBundle currentStreamBundle;
     private int currentStreamIdx = 0;
     private DefaultHttpDataSource.Factory streamHttpFactory;
@@ -202,6 +203,7 @@ public class PlayerActivity extends BaseActivity {
         if (pm != null && !pm.isEmpty()) playerMode = pm;
         directPlayUrl = getIntent().getStringExtra("direct_url");
         directQualitiesJson = getIntent().getStringExtra("stream_qualities_json");
+        directAudioUrl = getIntent().getStringExtra("stream_audio_url");
 
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
@@ -834,6 +836,7 @@ public class PlayerActivity extends BaseActivity {
             Models.StreamBundle b = new Models.StreamBundle();
             b.kind = "direct_multi";
             b.title = title;
+            b.audioUrl = directAudioUrl != null ? directAudioUrl : "";
             for (com.google.gson.JsonElement item : el.getAsJsonArray()) {
                 if (!item.isJsonObject()) continue;
                 com.google.gson.JsonObject o = item.getAsJsonObject();

@@ -35,6 +35,7 @@ public final class YouTubeExtractor {
     public static final String ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
     public static final String ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
     private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+    private static final String TV_EMBED_UA = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
     private static volatile String lastWorkingUa = ANDROID_VR_UA;
 
     public static String activeUa() { return lastWorkingUa; }
@@ -50,22 +51,22 @@ public final class YouTubeExtractor {
     public static Models.StreamBundle extract(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
         Models.StreamBundle b = tryAndroidVr(videoId);
-        if (isPlayable(b, ANDROID_VR_UA)) { lastWorkingUa = ANDROID_VR_UA; return b; }
-        b = tryAndroid(videoId);
-        if (isPlayable(b, ANDROID_UA)) { lastWorkingUa = ANDROID_UA; return b; }
+        if (filterPlayable(b, ANDROID_VR_UA)) { lastWorkingUa = ANDROID_VR_UA; return b; }
+        b = tryTvEmbedded(videoId);
+        if (filterPlayable(b, TV_EMBED_UA)) { lastWorkingUa = TV_EMBED_UA; return b; }
         b = tryIos(videoId);
-        if (isPlayable(b, IOS_UA)) { lastWorkingUa = IOS_UA; return b; }
+        if (filterPlayable(b, IOS_UA)) { lastWorkingUa = IOS_UA; return b; }
+        b = tryAndroid(videoId);
+        if (filterPlayable(b, ANDROID_UA)) { lastWorkingUa = ANDROID_UA; return b; }
         return null;
     }
 
-    /** Verifies with a 1-byte Range request that GoogleVideo doesn't reject the URL with HTTP 403. */
-    private static boolean isPlayable(Models.StreamBundle b, String ua) {
-        if (b == null || b.streams == null || b.streams.isEmpty()) return false;
-        String testUrl = b.streams.get(0).url;
-        if (testUrl == null || testUrl.isEmpty()) return false;
+    private static boolean probeUrl(String url, String ua) {
+        if (url == null || url.isEmpty()) return false;
+        if (url.contains(".m3u8")) return true;
         try {
             Request req = new Request.Builder()
-                    .url(testUrl)
+                    .url(url)
                     .header("User-Agent", ua)
                     .header("Range", "bytes=0-0")
                     .build();
@@ -76,6 +77,32 @@ public final class YouTubeExtractor {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /** Verifies streams with a 1-byte Range request, keeping working qualities instead of failing on index-0 403. */
+    private static boolean filterPlayable(Models.StreamBundle b, String ua) {
+        if (b == null || b.streams == null || b.streams.isEmpty()) return false;
+        if (probeUrl(b.streams.get(0).url, ua)) return true;
+        List<Models.StreamOption> ok = new ArrayList<>();
+        for (int i = 1; i < b.streams.size(); i++) {
+            Models.StreamOption s = b.streams.get(i);
+            if (probeUrl(s.url, ua)) {
+                ok.add(s);
+                if (ok.size() >= 3) break;
+            }
+        }
+        if (ok.isEmpty()) return false;
+        b.streams = ok;
+        return true;
+    }
+
+    private static Models.StreamBundle tryTvEmbedded(String videoId) {
+        JsonObject client = new JsonObject();
+        client.addProperty("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER");
+        client.addProperty("clientVersion", "2.0");
+        client.addProperty("hl", "en");
+        client.addProperty("gl", "IN");
+        return fetchClient(videoId, client, "85", "2.0", TV_EMBED_UA);
     }
 
     private static Models.StreamBundle tryAndroidVr(String videoId) {
