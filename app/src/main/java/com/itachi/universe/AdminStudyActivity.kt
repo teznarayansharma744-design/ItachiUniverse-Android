@@ -52,7 +52,6 @@ import androidx.core.view.WindowCompat
 import com.itachi.universe.ui.DisplayFont
 import com.itachi.universe.ui.ItachiTheme
 import com.itachi.universe.ui.ScreenScaffold
-import com.itachi.universe.ui.cardSurface
 
 data class AdminStudyRow(
     val id: Int,
