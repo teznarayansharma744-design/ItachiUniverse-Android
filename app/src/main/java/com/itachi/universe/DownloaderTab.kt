@@ -1886,7 +1886,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     val wordCount = remember(res.transcript) {
-                                        res.transcript.trim().split(Regex("\s+")).count { it.isNotEmpty() }
+                                        res.transcript.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
                                     }
                                     Text(
                                         "${res.site} • ${res.languageName} • ${res.segmentCount} cues • $wordCount words",
@@ -2030,9 +2030,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     ) {
                                         SelectionContainer {
                                             Text(
-                                                activeText.take(18000) + if (activeText.length > 18000) "
-
-... (Full text included when you Copy or Save)" else "",
+                                                activeText.take(18000) + if (activeText.length > 18000) "\n\n... (Full text included when you Copy or Save)" else "",
                                                 color = cs.onSurface,
                                                 fontSize = if (srtViewMode == 2) 11.5.sp else 13.sp,
                                                 lineHeight = if (srtViewMode == 2) 16.sp else 20.sp,
