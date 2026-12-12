@@ -164,6 +164,9 @@ public class YtControls extends FrameLayout {
                 @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) {
                     syncExoTime();
                 }
+                @Override public void onTracksChanged(Tracks tracks) {
+                    refreshExoQualityButton();
+                }
             });
             h.post(exoTicker);
         }
@@ -848,11 +851,155 @@ public class YtControls extends FrameLayout {
         });
     }
 
+    private int collectExoQualities(
+            List<Integer> heights,
+            List<String> labels,
+            List<String> subs,
+            List<TrackSelectionOverride> overrides) {
+        if (exo == null) return 0;
+        java.util.Map<Integer, Integer> bestBitrateByH = new java.util.HashMap<>();
+        java.util.Map<Integer, TrackSelectionOverride> overrideByH = new java.util.HashMap<>();
+        List<int[]> bitrateOnly = new ArrayList<>(); // [bitrate, groupIdx, trackIdx]
+        List<Tracks.Group> groups = exo.getCurrentTracks().getGroups();
+
+        for (int gIdx = 0; gIdx < groups.size(); gIdx++) {
+            Tracks.Group g = groups.get(gIdx);
+            if (g.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                Format f = g.getTrackFormat(i);
+                int br = Math.max(0, f.bitrate);
+                if (f.height > 0) {
+                    Integer prevBr = bestBitrateByH.get(f.height);
+                    if (prevBr == null || br > prevBr) {
+                        bestBitrateByH.put(f.height, br);
+                        overrideByH.put(f.height, new TrackSelectionOverride(g.getMediaTrackGroup(), i));
+                    }
+                } else if (br > 0) {
+                    bitrateOnly.add(new int[]{br, gIdx, i});
+                }
+            }
+        }
+
+        if (!bestBitrateByH.isEmpty()) {
+            List<Integer> sortedH = new ArrayList<>(bestBitrateByH.keySet());
+            java.util.Collections.sort(sortedH, java.util.Collections.reverseOrder());
+            for (int ht : sortedH) {
+                heights.add(ht);
+                String tag = ht >= 2160 ? " • 4K" : ht >= 1440 ? " • 2K" : ht >= 1080 ? " • Full HD" : ht >= 720 ? " • HD" : "";
+                labels.add(ht + "p" + tag);
+                int br = bestBitrateByH.get(ht) != null ? bestBitrateByH.get(ht) : 0;
+                if (br >= 1_000_000) {
+                    subs.add(String.format(Locale.US, "HLS • %.1f Mbps", br / 1_000_000.0));
+                } else if (br >= 1000) {
+                    subs.add("HLS • " + (br / 1000) + " kbps");
+                } else {
+                    subs.add("Fixed stream resolution");
+                }
+                overrides.add(overrideByH.get(ht));
+            }
+            return heights.size();
+        }
+
+        if (bitrateOnly.size() >= 2) {
+            java.util.Collections.sort(bitrateOnly, (a, b) -> Integer.compare(b[0], a[0]));
+            int rank = 1;
+            for (int[] row : bitrateOnly) {
+                int br = row[0];
+                Tracks.Group g = groups.get(row[1]);
+                heights.add(br);
+                String lbl = br >= 1_000_000
+                        ? String.format(Locale.US, "%.1f Mbps", br / 1_000_000.0)
+                        : (br / 1000) + " kbps";
+                labels.add("Quality " + rank + " (" + lbl + ")");
+                subs.add("Adaptive HLS stream variant");
+                overrides.add(new TrackSelectionOverride(g.getMediaTrackGroup(), row[2]));
+                rank++;
+            }
+            return heights.size();
+        }
+        return 0;
+    }
+
+    private void refreshExoQualityButton() {
+        if (exo == null || qualBtn == null) return;
+        List<Integer> heights = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        List<String> subs = new ArrayList<>();
+        List<TrackSelectionOverride> overrides = new ArrayList<>();
+        int count = collectExoQualities(heights, labels, subs, overrides);
+        boolean preferExo = count >= 2 && (streamQualLabels == null || streamQualLabels.length <= 1 || streamQualLabels.length < count);
+        if (preferExo) {
+            if (exoQualityHeight > 0 && exoQualityHeight <= 4320) {
+                qualBtn.setText(exoQualityHeight + "p");
+                stylePill(qualBtn, true);
+            } else {
+                qualBtn.setText("Auto");
+                stylePill(qualBtn, false);
+            }
+            qualBtn.setVisibility(View.VISIBLE);
+            if (hdBadge != null && !heights.isEmpty() && heights.get(0) >= 720 && heights.get(0) <= 4320) {
+                hdBadge.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
     private void showQualityMenu() {
         h.removeCallbacks(autoHide);
+        if (exo != null) {
+            final List<Integer> heights = new ArrayList<>();
+            final List<String> exoLabels = new ArrayList<>();
+            final List<String> exoSubs = new ArrayList<>();
+            final List<TrackSelectionOverride> overrides = new ArrayList<>();
+            int exoCount = collectExoQualities(heights, exoLabels, exoSubs, overrides);
+            boolean useExoAdaptive = exoCount >= 2 && (
+                    streamQualLabels == null
+                    || streamQualLabels.length <= 1
+                    || streamQualLabels.length < exoCount
+            );
+            if (useExoAdaptive) {
+                String[] names = new String[exoCount + 1];
+                String[] subs = new String[exoCount + 1];
+                names[0] = "Auto";
+                subs[0] = "Best quality for your connection";
+                int checked = 0;
+                for (int i = 0; i < exoCount; i++) {
+                    names[i + 1] = exoLabels.get(i);
+                    subs[i + 1] = exoSubs.get(i);
+                    if (heights.get(i) == exoQualityHeight) checked = i + 1;
+                }
+                GlassDialog.menu(act, "Video Quality", names, subs, checked, i -> {
+                    androidx.media3.common.TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+                    if (i == 0) {
+                        exoQualityHeight = 0;
+                        b.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+                        qualBtn.setText("Auto");
+                        stylePill(qualBtn, false);
+                        showHud("Quality Auto", 900);
+                    } else {
+                        exoQualityHeight = heights.get(i - 1);
+                        b.setOverrideForType(overrides.get(i - 1));
+                        String pillText = exoQualityHeight <= 4320 ? (exoQualityHeight + "p") : ("Q" + i);
+                        qualBtn.setText(pillText);
+                        stylePill(qualBtn, true);
+                        showHud("Quality " + pillText, 900);
+                    }
+                    exo.setTrackSelectionParameters(b.build());
+                    scheduleHide();
+                });
+                return;
+            }
+        }
         if (streamQualLabels != null && streamQualLabels.length > 0 && onStreamQualityPick != null) {
             GlassDialog.menu(act, "Video Quality", streamQualLabels, streamQualSubtitles, streamQualIdx, i -> {
                 streamQualIdx = i;
+                exoQualityHeight = 0;
+                if (exo != null) {
+                    exo.setTrackSelectionParameters(
+                            exo.getTrackSelectionParameters().buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                    .build());
+                }
                 String shortLbl = (streamQualShort != null && i < streamQualShort.length) ? streamQualShort[i] : streamQualLabels[i];
                 qualBtn.setText(shortLbl);
                 stylePill(qualBtn, true);
@@ -883,52 +1030,12 @@ public class YtControls extends FrameLayout {
         }
         if (exo == null) return;
         final List<Integer> heights = new ArrayList<>();
+        final List<String> exoLabels = new ArrayList<>();
+        final List<String> exoSubs = new ArrayList<>();
         final List<TrackSelectionOverride> overrides = new ArrayList<>();
-        for (Tracks.Group g : exo.getCurrentTracks().getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_VIDEO) continue;
-            for (int i = 0; i < g.length; i++) {
-                if (!g.isTrackSupported(i)) continue;
-                Format f = g.getTrackFormat(i);
-                if (f.height <= 0 || heights.contains(f.height)) continue;
-                int at = 0;
-                while (at < heights.size() && heights.get(at) > f.height) at++;
-                heights.add(at, f.height);
-                overrides.add(at, new TrackSelectionOverride(g.getMediaTrackGroup(), i));
-            }
-        }
-        if (heights.size() < 2) {
-            showHud(heights.isEmpty() ? "Quality is not available yet" : "Single quality (" + heights.get(0) + "p)", 1400);
-            scheduleHide();
-            return;
-        }
-        String[] names = new String[heights.size() + 1];
-        String[] subs = new String[heights.size() + 1];
-        names[0] = "Auto";
-        subs[0] = "Best quality for your connection";
-        int checked = 0;
-        for (int i = 0; i < heights.size(); i++) {
-            int ht = heights.get(i);
-            names[i + 1] = ht >= 1080 ? (ht + "p • Full HD") : ht >= 720 ? (ht + "p • HD") : (ht + "p");
-            subs[i + 1] = "Fixed stream resolution";
-            if (ht == exoQualityHeight) checked = i + 1;
-        }
-        GlassDialog.menu(act, "Video Quality", names, subs, checked, i -> {
-            androidx.media3.common.TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
-            if (i == 0) {
-                exoQualityHeight = 0;
-                b.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-                qualBtn.setText("Auto");
-                stylePill(qualBtn, false);
-            } else {
-                exoQualityHeight = heights.get(i - 1);
-                b.setOverrideForType(overrides.get(i - 1));
-                qualBtn.setText(exoQualityHeight + "p");
-                stylePill(qualBtn, true);
-            }
-            exo.setTrackSelectionParameters(b.build());
-            showHud("Quality " + (i == 0 ? "Auto" : exoQualityHeight + "p"), 900);
-            scheduleHide();
-        });
+        collectExoQualities(heights, exoLabels, exoSubs, overrides);
+        showHud(heights.isEmpty() ? "Quality is not available yet" : "Single quality (" + exoLabels.get(0) + ")", 1400);
+        scheduleHide();
     }
 
     private void lock() {

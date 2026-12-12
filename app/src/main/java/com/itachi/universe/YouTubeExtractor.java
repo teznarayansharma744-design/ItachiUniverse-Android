@@ -32,9 +32,9 @@ import okhttp3.Response;
 public final class YouTubeExtractor {
     private YouTubeExtractor() {}
 
-    public static final String ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+    public static final String ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
     public static final String ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
-    private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
+    private static final String IOS_UA = "com.google.ios.youtube/20.11.6 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
     private static final String TV_EMBED_UA = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version";
     private static final String WEB_EMBED_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static volatile String lastWorkingUa = ANDROID_VR_UA;
@@ -120,7 +120,7 @@ public final class YouTubeExtractor {
     private static Models.StreamBundle tryAndroidVr(String videoId) {
         JsonObject client = new JsonObject();
         client.addProperty("clientName", "ANDROID_VR");
-        client.addProperty("clientVersion", "1.60.19");
+        client.addProperty("clientVersion", "1.61.48");
         client.addProperty("deviceMake", "Oculus");
         client.addProperty("deviceModel", "Quest 3");
         client.addProperty("osName", "Android");
@@ -128,7 +128,7 @@ public final class YouTubeExtractor {
         client.addProperty("androidSdkVersion", 32);
         client.addProperty("hl", "en");
         client.addProperty("gl", "IN");
-        return fetchClient(videoId, client, "28", "1.60.19", ANDROID_VR_UA);
+        return fetchClient(videoId, client, "28", "1.61.48", ANDROID_VR_UA);
     }
 
     private static Models.StreamBundle tryAndroid(String videoId) {
@@ -144,14 +144,14 @@ public final class YouTubeExtractor {
     private static Models.StreamBundle tryIos(String videoId) {
         JsonObject client = new JsonObject();
         client.addProperty("clientName", "IOS");
-        client.addProperty("clientVersion", "20.10.4");
+        client.addProperty("clientVersion", "20.11.6");
         client.addProperty("deviceMake", "Apple");
         client.addProperty("deviceModel", "iPhone16,2");
         client.addProperty("osName", "iPhone");
         client.addProperty("osVersion", "18.3.2.22D82");
         client.addProperty("hl", "en");
         client.addProperty("gl", "IN");
-        return fetchClient(videoId, client, "5", "20.10.4", IOS_UA);
+        return fetchClient(videoId, client, "5", "20.11.6", IOS_UA);
     }
 
     private static Models.StreamBundle fetchClient(
