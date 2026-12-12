@@ -164,7 +164,7 @@ object SubtitleExtractor {
 
         val title = root!!.getAsJsonObject("videoDetails")?.let { Models.str(it, "title") }.orEmpty().ifEmpty { "YouTube Video" }
 
-        data class TrackItem(val code: String, val name: String, val isAuto: Boolean, val baseUrl: String)
+        class TrackItem(val code: String, val name: String, val isAuto: Boolean, val baseUrl: String)
         val parsedTracks = ArrayList<TrackItem>()
         val languages = ArrayList<SubtitleLang>()
         val seen = HashSet<String>()
