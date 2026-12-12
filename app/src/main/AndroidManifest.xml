@@ -55,5 +55,8 @@
         <activity android:name=".AdminConsoleActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AdminCookiesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AdminAppControlActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".AdminStudyActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".QuizActivity" android:exported="false" />
+        <activity android:name=".VviActivity" android:exported="false" />
     </application>
 </manifest>

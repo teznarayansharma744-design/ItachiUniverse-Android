@@ -491,6 +491,113 @@ public final class Api {
         else call("PUT", "/admin/lectures/" + id, body);
     }
 
+
+    // ---------- Study Hub (Tests + VVI Questions + Gemini AI) ----------
+    public static JsonObject studyList(Integer batchId, Integer subjectId, Integer unitId) throws ApiException {
+        StringBuilder q = new StringBuilder("/study/list");
+        String sep = "?";
+        if (batchId != null) { q.append(sep).append("batch_id=").append(batchId); sep = "&"; }
+        if (subjectId != null) { q.append(sep).append("subject_id=").append(subjectId); sep = "&"; }
+        if (unitId != null) { q.append(sep).append("unit_id=").append(unitId); }
+        return call("GET", q.toString(), null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject studyGetTest(int testId) throws ApiException {
+        return call("GET", "/study/tests/" + testId, null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject studySubmitScore(int testId, int score, int total, String unitFilter) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("score", score);
+        b.addProperty("total", total);
+        b.addProperty("unit_filter", unitFilter == null ? "All" : unitFilter);
+        if (appCtx != null) b.addProperty("device_id", DeviceId.get(appCtx));
+        return call("POST", "/study/tests/" + testId + "/score", b, 30).getAsJsonObject();
+    }
+
+    public static JsonObject studyGetVvi(int vviId) throws ApiException {
+        return call("GET", "/study/vvi/" + vviId, null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject studyAskVvi(int vviId, int questionIndex, String mode, String lang, boolean refresh) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("question_index", questionIndex);
+        b.addProperty("mode", mode == null ? "exam" : mode);
+        b.addProperty("lang", lang == null ? "hi" : lang);
+        b.addProperty("refresh", refresh);
+        return call("POST", "/study/vvi/" + vviId + "/ask", b, 90).getAsJsonObject();
+    }
+
+    public static String studySampleTestTxt() throws ApiException {
+        return fetchPlainText("/study/sample-test.txt");
+    }
+
+    public static String studySampleVviTxt() throws ApiException {
+        return fetchPlainText("/study/sample-vvi.txt");
+    }
+
+    public static JsonArray adminListTests() throws ApiException {
+        JsonElement el = call("GET", "/admin/study/tests", null, 30);
+        return el.isJsonArray() ? el.getAsJsonArray() : new JsonArray();
+    }
+
+    public static JsonObject adminCreateTest(String title, String txtContent, Integer batchId, Integer subjectId, Integer unitId) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("title", title);
+        b.addProperty("txt_content", txtContent);
+        if (batchId != null) b.addProperty("batch_id", batchId);
+        if (subjectId != null) b.addProperty("subject_id", subjectId);
+        if (unitId != null) b.addProperty("unit_id", unitId);
+        return call("POST", "/admin/study/tests", b, 60).getAsJsonObject();
+    }
+
+    public static void adminDeleteTest(int testId) throws ApiException {
+        call("DELETE", "/admin/study/tests/" + testId, null, 30);
+    }
+
+    public static JsonArray adminListVvi() throws ApiException {
+        JsonElement el = call("GET", "/admin/study/vvi", null, 30);
+        return el.isJsonArray() ? el.getAsJsonArray() : new JsonArray();
+    }
+
+    public static JsonObject adminCreateVvi(String title, String txtContent, Integer batchId, Integer subjectId, Integer unitId) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("title", title);
+        b.addProperty("txt_content", txtContent);
+        if (batchId != null) b.addProperty("batch_id", batchId);
+        if (subjectId != null) b.addProperty("subject_id", subjectId);
+        if (unitId != null) b.addProperty("unit_id", unitId);
+        return call("POST", "/admin/study/vvi", b, 60).getAsJsonObject();
+    }
+
+    public static void adminDeleteVvi(int vviId) throws ApiException {
+        call("DELETE", "/admin/study/vvi/" + vviId, null, 30);
+    }
+
+    public static JsonObject adminGetAiConfig() throws ApiException {
+        return call("GET", "/admin/study/ai-config", null, 30).getAsJsonObject();
+    }
+
+    public static JsonObject adminSaveAiConfig(String apiKey, String model) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("api_key", apiKey == null ? "" : apiKey);
+        b.addProperty("model", model == null ? "gemini-2.5-flash" : model);
+        return call("PUT", "/admin/study/ai-config", b, 30).getAsJsonObject();
+    }
+
+    private static String fetchPlainText(String path) throws ApiException {
+        Request req = new Request.Builder().url(baseUrl + path).get().build();
+        OkHttpClient c = client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build();
+        try (Response r = c.newCall(req).execute()) {
+            if (r.code() >= 400 || r.body() == null) {
+                throw new ApiException("Could not load template (" + r.code() + ").");
+            }
+            return r.body().string();
+        } catch (IOException e) {
+            throw new ApiException("Cannot reach the server. Check your internet and try again.");
+        }
+    }
+
     // ---------- plumbing ----------
     private static JsonElement call(String method, String path, JsonObject body) throws ApiException {
         return call(method, path, body, 60);
@@ -508,6 +615,7 @@ public final class Api {
 
         Request.Builder rb = new Request.Builder().url(baseUrl + path);
         if (token != null) rb.header("Authorization", "Bearer " + token);
+        if (path.startsWith("/study") && appCtx != null) rb.header("X-Device-Id", DeviceId.get(appCtx));
         String payload = body == null ? "{}" : body.toString();
         switch (method) {
             case "GET": rb.get(); break;

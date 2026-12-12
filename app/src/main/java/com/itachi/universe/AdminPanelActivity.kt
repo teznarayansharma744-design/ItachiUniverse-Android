@@ -125,6 +125,7 @@ class AdminPanelActivity : BaseActivity() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ActionChip("App Control") { startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java)) }
+                            ActionChip("Tests & VVI") { startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java)) }
                             ActionChip("Lectures") { startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java)) }
                             ActionChip("Live Shell") { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) }
                             ActionChip("Cookies") { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) }
@@ -158,6 +159,13 @@ class AdminPanelActivity : BaseActivity() {
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("Live App Control Center (Texts, Screenshots, Player 2, Downloads)", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminStudyActivity::class.java)) },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Tests (.txt), VVI Questions & Google AI Studio Key", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(

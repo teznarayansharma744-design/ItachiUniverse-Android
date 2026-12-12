@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.itachi.universe.ui.ItachiTheme
 import com.itachi.universe.ui.ScreenScaffold
+import com.itachi.universe.ui.SectionTitle
 import kotlinx.coroutines.launch
 
 /** Every lecture of one folder: All / Video / PDF tabs (swipe or tap), each lecture a card with Play, PDF and Download. */
@@ -81,7 +82,9 @@ class LecturesActivity : BaseActivity() {
         val pager = rememberPagerState(pageCount = { 3 })
         val scope = rememberCoroutineScope()
         val tick = dl.value + resumed
-        val labels = listOf("All (${unit.lectures.size})", "Video (${unit.videos()})", "PDF (${unit.pdfs()})")
+        val study = if (unit.id > 0) rememberStudyFolderData(unitId = unit.id, reloadKey = resumed) else StudyFolderData()
+        val allCount = unit.lectures.size + study.tests.size + study.vviSets.size
+        val labels = listOf("All ($allCount)", "Video (${unit.videos()})", "PDF (${unit.pdfs()})")
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
             com.itachi.universe.SegmentTabs(
                 labels, pager.currentPage, { i -> scope.launch { pager.animateScrollToPage(i) } },
@@ -90,10 +93,30 @@ class LecturesActivity : BaseActivity() {
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
                 val list = unit.lectures.filter { page == 0 || (page == 1 && it.hasVideo) || (page == 2 && it.hasPdf) }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 40.dp)) {
-                    if (list.isEmpty()) item {
+                    val hasStudy = page == 0 && (study.tests.isNotEmpty() || study.vviSets.isNotEmpty())
+                    if (list.isEmpty() && !hasStudy) item {
                         Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
                             Text("Nothing here yet.", color = cs.onSurfaceVariant)
                         }
+                    }
+                    if (page == 0 && study.tests.isNotEmpty()) {
+                        item(key = "u_sec_tests") { SectionTitle("Objective Tests") }
+                        study.tests.forEach { t ->
+                            item(key = "u_test_${t.id}") {
+                                StudyTestCard(t, unit.name, Modifier.padding(bottom = 12.dp))
+                            }
+                        }
+                    }
+                    if (page == 0 && study.vviSets.isNotEmpty()) {
+                        item(key = "u_sec_vvi") { SectionTitle("VVI Questions (AI)") }
+                        study.vviSets.forEach { v ->
+                            item(key = "u_vvi_${v.id}") {
+                                StudyVviCard(v, unit.name, Modifier.padding(bottom = 12.dp))
+                            }
+                        }
+                    }
+                    if (page == 0 && hasStudy && list.isNotEmpty()) {
+                        item(key = "u_sec_lecs") { SectionTitle("Lectures") }
                     }
                     items(list, key = { "$page-${it.id}" }) { l ->
                         if (page == 2) PdfRowCard(l, cards, tick, Modifier.padding(bottom = 12.dp))

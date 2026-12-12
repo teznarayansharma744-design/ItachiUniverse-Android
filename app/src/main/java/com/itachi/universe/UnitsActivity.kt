@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -21,6 +24,7 @@ import com.itachi.universe.ui.SectionTitle
 class UnitsActivity : BaseActivity() {
     private var cards: LectureCards? = null
     private val dl = DlTick()
+    private var resumed by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +45,7 @@ class UnitsActivity : BaseActivity() {
         setContent {
             ItachiTheme(dark) {
                 ScreenScaffold(glassOn, batch.name, subject.name, { finish() }) { pad ->
+                    val study = rememberStudyFolderData(subjectId = subject.id, reloadKey = resumed)
                     LazyColumn(Modifier, contentPadding = pad) {
                         subject.units.forEachIndexed { ui, unit ->
                             item(key = "u${unit.id}") {
@@ -71,6 +76,22 @@ class UnitsActivity : BaseActivity() {
                                 }
                             }
                         }
+                        if (study.tests.isNotEmpty()) {
+                            item(key = "sec_tests") { SectionTitle("Objective Tests") }
+                            study.tests.forEach { t ->
+                                item(key = "test_${t.id}") {
+                                    StudyTestCard(t, subject.name, Modifier.padding(bottom = 12.dp))
+                                }
+                            }
+                        }
+                        if (study.vviSets.isNotEmpty()) {
+                            item(key = "sec_vvi") { SectionTitle("VVI Questions (AI)") }
+                            study.vviSets.forEach { v ->
+                                item(key = "vvi_${v.id}") {
+                                    StudyVviCard(v, subject.name, Modifier.padding(bottom = 12.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -79,4 +100,5 @@ class UnitsActivity : BaseActivity() {
 
     override fun onStart() { super.onStart(); dl.start() }
     override fun onStop() { super.onStop(); dl.stop() }
+    override fun onResume() { super.onResume(); resumed++ }
 }
