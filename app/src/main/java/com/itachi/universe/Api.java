@@ -273,6 +273,13 @@ public final class Api {
         return call("POST", "/dl/extract", b, 60).getAsJsonObject();
     }
 
+    public static JsonObject dlSubtitles(String url, String lang) throws ApiException {
+        JsonObject b = new JsonObject();
+        b.addProperty("url", url);
+        b.addProperty("lang", lang == null || lang.isEmpty() ? "auto" : lang);
+        return call("POST", "/dl/subtitles", b, 60).getAsJsonObject();
+    }
+
     public static JsonObject dlStart(String url, String formatId, String title, String quality) throws ApiException {
         JsonObject b = new JsonObject();
         b.addProperty("url", url);

@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -388,6 +390,37 @@ fun DownloaderPage(activity: BaseActivity) {
     var siteQuery by remember { mutableStateOf("") }
     var siteCategory by remember { mutableStateOf("All") }
 
+    // Transcript & SRT Extractor state (subTab == 4)
+    var srtUrlInput by remember { mutableStateOf("") }
+    var srtBusy by remember { mutableStateOf(false) }
+    var srtError by remember { mutableStateOf<String?>(null) }
+    var srtResult by remember { mutableStateOf<SubtitleResult?>(null) }
+    var srtViewMode by remember { mutableIntStateOf(0) } // 0 = Transcript, 1 = Timestamps, 2 = SRT
+
+    fun extractSubtitles(rawUrl: String, lang: String = "auto") {
+        val clean = rawUrl.trim()
+        if (clean.isEmpty()) {
+            srtError = "Paste a YouTube or video URL first."
+            return
+        }
+        srtUrlInput = clean
+        srtBusy = true
+        srtError = null
+        activity.runJob(
+            Api.Job<SubtitleResult> { SubtitleExtractor.extractBlocking(clean, lang) },
+            object : Api.Callback<SubtitleResult> {
+                override fun onSuccess(res: SubtitleResult) {
+                    srtBusy = false
+                    srtResult = res
+                }
+                override fun onError(e: Api.ApiException) {
+                    srtBusy = false
+                    srtError = e.message ?: "No subtitles or transcript found for this video."
+                }
+            },
+        )
+    }
+
     val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -651,6 +684,7 @@ fun DownloaderPage(activity: BaseActivity) {
             val savedDlCount = tasks.count { it.status == "completed" }
             val tabPairs = buildList {
                 add(0 to "Download")
+                add(4 to "SRT")
                 add(1 to "Supported")
                 if (allowSaved) add(2 to (if (savedList.isNotEmpty()) "Saved (${savedList.size})" else "Saved"))
                 add(
@@ -1192,6 +1226,26 @@ fun DownloaderPage(activity: BaseActivity) {
                                         )
                                     }
                                     }
+                                    if (extractedMediaType == "video" && extractedSourceUrl.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedButton(
+                                            onClick = {
+                                                subTab = 4
+                                                extractSubtitles(extractedSourceUrl, "auto")
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                "Extract Transcript / SRT Subtitles",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1713,6 +1767,277 @@ fun DownloaderPage(activity: BaseActivity) {
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Text("Copy Original Stream URL", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            4 -> {
+                // ---------------- 5. TRANSCRIPT & SRT EXTRACTOR TAB ----------------
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 130.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().outlined(RoundedCornerShape(22.dp)),
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    "Transcript & SRT Extractor",
+                                    color = cs.onSurface,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Paste a YouTube or video URL to extract clean Transcript, Timestamped Script, or .SRT subtitles in any available language.",
+                                    color = cs.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                OutlinedTextField(
+                                    value = srtUrlInput,
+                                    onValueChange = { srtUrlInput = it },
+                                    singleLine = true,
+                                    placeholder = { Text("https://youtu.be/... or any video link", fontSize = 13.sp) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty()
+                                            if (clip.isNotEmpty()) {
+                                                srtUrlInput = clip
+                                                Toast.makeText(ctx, "Link pasted", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(ctx, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    ) {
+                                        Text("Paste", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Button(
+                                        onClick = { extractSubtitles(srtUrlInput, "auto") },
+                                        enabled = !srtBusy && srtUrlInput.isNotBlank(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        if (srtBusy) {
+                                            CircularProgressIndicator(
+                                                color = cs.onPrimary,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Extracting...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        } else {
+                                            Text("Extract SRT & Transcript", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                if (srtError != null) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(
+                                        srtError!!,
+                                        color = cs.error,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val res = srtResult
+                    if (res != null) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = cs.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth().outlined(RoundedCornerShape(22.dp)),
+                            ) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(
+                                        res.title,
+                                        color = cs.onSurface,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    val wordCount = remember(res.transcript) {
+                                        res.transcript.trim().split(Regex("\s+")).count { it.isNotEmpty() }
+                                    }
+                                    Text(
+                                        "${res.site} • ${res.languageName} • ${res.segmentCount} cues • $wordCount words",
+                                        color = cs.primary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+
+                                    if (res.languages.size > 1) {
+                                        Spacer(Modifier.height(10.dp))
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(res.languages) { lang ->
+                                                val active = lang.code.equals(res.language, ignoreCase = true) && lang.isAuto == res.isAuto
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (active) cs.primary else cs.surfaceContainerHighest,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable(enabled = !srtBusy) {
+                                                            extractSubtitles(srtUrlInput, lang.code)
+                                                        },
+                                                ) {
+                                                    Text(
+                                                        lang.name,
+                                                        color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(12.dp))
+                                    // 3-way view mode: Transcript | Timestamps | SRT
+                                    val modes = listOf("Transcript", "Timestamps", "SRT")
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = cs.surfaceContainerHigh,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            modes.forEachIndexed { idx, lbl ->
+                                                val sel = srtViewMode == idx
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (sel) cs.primary else Color.Transparent,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { srtViewMode = idx },
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                                        Text(
+                                                            lbl,
+                                                            color = if (sel) cs.onPrimary else cs.onSurfaceVariant,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.SemiBold,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(10.dp))
+                                    val activeText = when (srtViewMode) {
+                                        0 -> res.transcript
+                                        1 -> res.timestamped.ifEmpty { res.transcript }
+                                        else -> res.srt
+                                    }
+
+                                    // Copy & Save action buttons
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                copyToClipboard(ctx, modes[srtViewMode], activeText)
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Copy ${modes[srtViewMode]}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    val saved = withContext(Dispatchers.IO) {
+                                                        try {
+                                                            SubtitleExtractor.saveToDownloads(ctx, res.title, "srt", res.srt)
+                                                        } catch (e: Exception) {
+                                                            "ERR:${e.message}"
+                                                        }
+                                                    }
+                                                    if (saved.startsWith("ERR:")) {
+                                                        Toast.makeText(ctx, saved.removePrefix("ERR:"), Toast.LENGTH_LONG).show()
+                                                    } else {
+                                                        Toast.makeText(ctx, "Saved .srt: $saved", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Save .SRT", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val txtBody = if (srtViewMode == 1) res.timestamped.ifEmpty { res.transcript } else res.transcript
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    try {
+                                                        SubtitleExtractor.saveToDownloads(ctx, res.title, "txt", txtBody)
+                                                    } catch (e: Exception) {
+                                                        "ERR:${e.message}"
+                                                    }
+                                                }
+                                                if (saved.startsWith("ERR:")) {
+                                                    Toast.makeText(ctx, saved.removePrefix("ERR:"), Toast.LENGTH_LONG).show()
+                                                } else {
+                                                    Toast.makeText(ctx, "Saved .txt: $saved", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("Save Transcript (.TXT) to Downloads", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+
+                                    Spacer(Modifier.height(12.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = cs.surfaceContainerHighest.copy(alpha = 0.65f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        SelectionContainer {
+                                            Text(
+                                                activeText.take(18000) + if (activeText.length > 18000) "
+
+... (Full text included when you Copy or Save)" else "",
+                                                color = cs.onSurface,
+                                                fontSize = if (srtViewMode == 2) 11.5.sp else 13.sp,
+                                                lineHeight = if (srtViewMode == 2) 16.sp else 20.sp,
+                                                fontFamily = if (srtViewMode == 2) FontFamily.Monospace else FontFamily.Default,
+                                                modifier = Modifier.padding(12.dp),
+                                            )
                                         }
                                     }
                                 }
