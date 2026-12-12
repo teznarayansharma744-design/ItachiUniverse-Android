@@ -1551,7 +1551,7 @@ fun DownloaderPage(activity: BaseActivity) {
                 }
             }
 
-            else -> {
+            3 -> {
                 // ---------------- 4. DOWNLOAD STATUS & PRIVATE VAULT TAB (WITH PAUSE / RESUME) ----------------
                 LazyColumn(
                     Modifier.fillMaxSize(),
