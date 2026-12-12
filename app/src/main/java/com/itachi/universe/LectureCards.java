@@ -141,10 +141,10 @@ public class LectureCards {
         folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
         right.addView(folder, gap(2));
 
-        boolean canDl = l.hasVideo && !Access.isDemo();   // no downloads in demo mode
+        boolean canDl = l.hasVideo && !Access.isDemo() && RemoteConfig.enableLectureDownloads();
         LinearLayout acts = new LinearLayout(a);
         acts.setGravity(Gravity.CENTER_VERTICAL);
-        TextView main = UI.tv(a, pdfOnly ? "Open PDF" : "Play", 14, true, Color.WHITE);
+        TextView main = UI.tv(a, pdfOnly ? RemoteConfig.text("open_pdf_btn", "Open PDF") : RemoteConfig.text("play_btn", "Play"), 14, true, Color.WHITE);
         main.setGravity(Gravity.CENTER);
         main.setPadding(UI.dp(a, 8), 0, UI.dp(a, 8), 0);
         GradientDrawable mg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -251,15 +251,32 @@ public class LectureCards {
             launchPlayer(l, "default");
             return;
         }
+        boolean allowP2 = RemoteConfig.enablePlayer2();
+        if (!allowP2) {
+            launchPlayer(l, "default");
+            return;
+        }
+        String serverMode = RemoteConfig.defaultPlayerMode();
+        if (RemoteConfig.forcePlayerMode() && ("default".equals(serverMode) || "stream".equals(serverMode))) {
+            launchPlayer(l, serverMode);
+            return;
+        }
         String prefMode = UI.defaultPlayerMode(a);
         if ("default".equals(prefMode) || "stream".equals(prefMode)) {
             launchPlayer(l, prefMode);
             return;
         }
-        String[] opts = {"Player 1 • Standard", "Player 2 • HD Stream Player"};
+        if ("default".equals(serverMode) || "stream".equals(serverMode)) {
+            launchPlayer(l, serverMode);
+            return;
+        }
+        String[] opts = {
+                RemoteConfig.text("player1_name", "Player 1 • Standard"),
+                RemoteConfig.text("player2_name", "Player 2 • HD Stream Player")
+        };
         String[] subs = {
-                "Default built-in player (fast startup)",
-                "All qualities (144p–4K), up to 4x speed & auto-refresh"
+                RemoteConfig.text("player1_sub", "Default built-in player (fast startup)"),
+                RemoteConfig.text("player2_sub", "All qualities (144p–4K), up to 4x speed & auto-refresh")
         };
         GlassDialog.menu(a, "Choose Player", opts, subs, -1, idx -> {
             launchPlayer(l, idx == 1 ? "stream" : "default");

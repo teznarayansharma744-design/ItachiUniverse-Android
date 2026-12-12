@@ -631,9 +631,15 @@ fun DownloaderPage(activity: BaseActivity) {
 
     Column(Modifier.fillMaxSize()) {
         // Header + 4-Segment Top Bar (Download | Supported | Saved | Status)
+        val _rcDl = RemoteConfig.revision
+        val allowTxt = RemoteConfig.enableTxtImport()
+        val allowSaved = RemoteConfig.enableSavedTab()
+        val allowCopyUrl = RemoteConfig.enableCopyStreamUrl()
+        val allowGallery = RemoteConfig.enableGalleryExport()
+        if (!allowSaved && subTab == 2) subTab = 0
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
             Text(
-                "Downloader",
+                RemoteConfig.text("downloader_title", "Downloader"),
                 color = cs.onSurface,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -643,16 +649,18 @@ fun DownloaderPage(activity: BaseActivity) {
             Spacer(Modifier.height(10.dp))
             val activeCount = tasks.count { it.status == "downloading" || it.status == "paused" }
             val savedDlCount = tasks.count { it.status == "completed" }
-            val tabs = listOf(
-                "Download",
-                "Supported",
-                if (savedList.isNotEmpty()) "Saved (${savedList.size})" else "Saved",
-                when {
-                    activeCount > 0 -> "Status ($activeCount)"
-                    savedDlCount > 0 -> "Status ($savedDlCount)"
-                    else -> "Status"
-                },
-            )
+            val tabPairs = buildList {
+                add(0 to "Download")
+                add(1 to "Supported")
+                if (allowSaved) add(2 to (if (savedList.isNotEmpty()) "Saved (${savedList.size})" else "Saved"))
+                add(
+                    3 to when {
+                        activeCount > 0 -> "Status ($activeCount)"
+                        savedDlCount > 0 -> "Status ($savedDlCount)"
+                        else -> "Status"
+                    },
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = cs.surfaceContainerHigh,
@@ -662,7 +670,7 @@ fun DownloaderPage(activity: BaseActivity) {
                     Modifier.fillMaxWidth().padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    tabs.forEachIndexed { idx, label ->
+                    tabPairs.forEach { (idx, label) ->
                         val selected = subTab == idx
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -713,7 +721,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    "YouTube, TikTok, RedNote, Douyin, Kuaishou, TeraBox, Telegram & 1000+ sites",
+                                    RemoteConfig.text("downloader_subtitle", "YouTube, TikTok, RedNote, Douyin, Kuaishou, TeraBox, Telegram & 1000+ sites"),
                                     color = cs.onSurfaceVariant,
                                     fontSize = 11.5.sp,
                                     modifier = Modifier.padding(top = 2.dp),
@@ -725,7 +733,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                         urlInput = it
                                         if (extractedStreams.isNotEmpty()) extractedStreams = emptyList()
                                     },
-                                    placeholder = { Text("Paste any video/file link or share text...", fontSize = 13.sp) },
+                                    placeholder = { Text(RemoteConfig.text("downloader_hint", "Paste any video/file link or share text..."), fontSize = 13.sp) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -752,6 +760,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     ) {
                                         Text("Paste Link", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
+                                    if (allowTxt) {
                                     OutlinedButton(
                                         onClick = { txtPicker.launch(arrayOf("text/plain", "text/*", "*/*")) },
                                         shape = RoundedCornerShape(12.dp),
@@ -759,6 +768,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text("Load .txt", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                     }
                                     if (urlInput.isNotEmpty()) {
                                         OutlinedButton(
@@ -790,7 +800,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        if (busy) "Checking Link..." else "Check Link",
+                                        if (busy) "Checking Link..." else RemoteConfig.text("downloader_check_btn", "Check Link"),
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -1141,6 +1151,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 maxLines = 1,
                                             )
                                         }
+                                        if (allowCopyUrl) {
                                         OutlinedButton(
                                             onClick = {
                                                 copyToClipboard(
@@ -1160,8 +1171,10 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 maxLines = 1,
                                             )
                                         }
+                                        }
                                     }
 
+                                    if (allowSaved) {
                                     // Save Stream URL to Saved Playlist button
                                     Spacer(Modifier.height(8.dp))
                                     OutlinedButton(
@@ -1177,6 +1190,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                    }
                                     }
                                 }
                             }
@@ -1651,7 +1665,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                 )
                                             }
                                         }
-                                        if (isDone) {
+                                        if (isDone && allowGallery) {
                                             OutlinedButton(
                                                 enabled = exportingId != task.id,
                                                 onClick = {
@@ -1679,7 +1693,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                                     maxLines = 1,
                                                 )
                                             }
-                                        } else {
+                                        } else if (!isDone && allowCopyUrl) {
                                             OutlinedButton(
                                                 onClick = { copyToClipboard(ctx, "File URL", task.directUrl.ifEmpty { task.streamUrl }) },
                                                 shape = RoundedCornerShape(12.dp),
@@ -1690,7 +1704,7 @@ fun DownloaderPage(activity: BaseActivity) {
                                             }
                                         }
                                     }
-                                    if (isDone && task.directUrl.isNotEmpty()) {
+                                    if (isDone && allowCopyUrl && task.directUrl.isNotEmpty()) {
                                         Spacer(Modifier.height(6.dp))
                                         OutlinedButton(
                                             onClick = { copyToClipboard(ctx, "Original Stream URL", task.directUrl) },

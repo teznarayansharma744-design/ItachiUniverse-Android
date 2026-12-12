@@ -320,6 +320,22 @@ public final class Api {
         return call("POST", "/admin/cookies", b).getAsJsonObject();
     }
 
+    public static JsonObject appConfig() throws ApiException {
+        return call("GET", "/app-config", null, 20).getAsJsonObject();
+    }
+
+    public static JsonObject adminGetAppConfig() throws ApiException {
+        return call("GET", "/admin/app-config", null).getAsJsonObject();
+    }
+
+    public static JsonObject adminSaveAppConfig(JsonObject cfg) throws ApiException {
+        return call("PUT", "/admin/app-config", cfg).getAsJsonObject();
+    }
+
+    public static JsonObject adminResetAppConfig() throws ApiException {
+        return call("POST", "/admin/app-config/reset", null).getAsJsonObject();
+    }
+
     public static void adminDeleteCookies(String site) throws ApiException {
         call("DELETE", "/admin/cookies/" + site, null);
     }

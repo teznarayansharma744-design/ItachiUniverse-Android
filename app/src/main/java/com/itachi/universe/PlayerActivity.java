@@ -127,8 +127,13 @@ public class PlayerActivity extends BaseActivity {
     /** A faint Device ID that drifts around the video. If a recording leaks, it shows whose key it came from. */
     private void addWatermark() {
         if (watermark != null && watermark.getParent() != null) ((ViewGroup) watermark.getParent()).removeView(watermark);
+        if (!RemoteConfig.showPlayerWatermark()) {
+            watermark = null;
+            return;
+        }
         watermark = new TextView(this);
-        watermark.setText(DeviceId.get(this));
+        String customWm = RemoteConfig.watermarkText();
+        watermark.setText(customWm != null && !customWm.isEmpty() ? customWm : DeviceId.get(this));
         watermark.setTextColor(0x59FFFFFF);
         watermark.setTextSize(11);
         watermark.setShadowLayer(3f, 0f, 0f, 0xAA000000);

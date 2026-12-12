@@ -101,11 +101,17 @@ class HomeActivity : BaseActivity() {
         }
         glassOn = LiquidFx.enabled(this)
         val admin = Api.hasAdminSession()
+        RemoteConfig.refreshAsync(this, true) { applyScreenshotPolicy() }
         Catalog.load { refresh() }
         loadAnnouncement()
         loadAbout()
         Updater.check(this, false)
         setContent { ItachiTheme(dark) { Root(dark, admin) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RemoteConfig.refreshAsync(this, false) { applyScreenshotPolicy() }
     }
 
     private fun loadAnnouncement() {
@@ -167,35 +173,90 @@ class HomeActivity : BaseActivity() {
 
     @Composable
     private fun Root(dark: Boolean, admin: Boolean) {
+        val rcRev = RemoteConfig.revision
         val cs = MaterialTheme.colorScheme
+        val installedCode = remember {
+            try {
+                val pInfo = packageManager.getPackageInfo(packageName, 0)
+                if (android.os.Build.VERSION.SDK_INT >= 28) pInfo.longVersionCode.toInt() else @Suppress("DEPRECATION") pInfo.versionCode
+            } catch (_: Exception) { 0 }
+        }
+        if (!admin && RemoteConfig.maintenanceMode()) {
+            Box(Modifier.fillMaxSize().background(cs.background).padding(28.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(RemoteConfig.maintenanceTitle(), color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, textAlign = TextAlign.Center)
+                    Text(RemoteConfig.maintenanceMessage(), color = cs.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    Button(
+                        onClick = { RemoteConfig.refreshAsync(this@HomeActivity, true) { applyScreenshotPolicy() } },
+                        shape = RoundedCornerShape(16.dp),
+                    ) { Text("Check Again") }
+                }
+            }
+            return
+        }
+        val minVer = RemoteConfig.minVersionCode()
+        if (!admin && minVer > 0 && installedCode > 0 && installedCode < minVer) {
+            val updUrl = RemoteConfig.updateUrl()
+            Box(Modifier.fillMaxSize().background(cs.background).padding(28.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(RemoteConfig.updateTitle(), color = cs.onSurface, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, textAlign = TextAlign.Center)
+                    Text(RemoteConfig.updateMessage(), color = cs.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    if (updUrl.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updUrl))) } catch (_: Exception) { toast("Could not open update link.") }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                        ) { Text("Update Now") }
+                    }
+                }
+            }
+            return
+        }
+
+        val showDownloader = RemoteConfig.enableDownloader()
+        val tabIds = remember(admin, showDownloader, rcRev) {
+            buildList {
+                add("home")
+                add("library")
+                if (showDownloader) add("downloader")
+                add("settings")
+                add("about")
+                if (admin) add("admin")
+            }
+        }
         val backdrop = rememberBackdrop()
-        val pages = if (admin) 6 else 5
-        val pager = rememberPagerState(pageCount = { pages })
+        val pager = rememberPagerState(pageCount = { tabIds.size })
         val scope = rememberCoroutineScope()
-        val items = buildList {
-            add(NavItem(R.drawable.m_home, R.drawable.m_home_outline, "Home"))
-            add(NavItem(R.drawable.m_book_open_variant, R.drawable.m_book_open_variant_outline, "Library"))
-            add(NavItem(R.drawable.m_download, R.drawable.m_download, "Downloader"))
-            add(NavItem(R.drawable.m_cog, R.drawable.m_cog_outline, "Settings"))
-            add(NavItem(R.drawable.m_information_outline, R.drawable.m_information_outline, "About"))
-            if (admin) add(NavItem(R.drawable.m_shield_account_outline, R.drawable.m_shield_account_outline, "Admin"))
+        val items = remember(tabIds, rcRev) {
+            tabIds.map { id ->
+                when (id) {
+                    "home" -> NavItem(R.drawable.m_home, R.drawable.m_home_outline, RemoteConfig.text("tab_home", "Home"))
+                    "library" -> NavItem(R.drawable.m_book_open_variant, R.drawable.m_book_open_variant_outline, RemoteConfig.text("tab_library", "Library"))
+                    "downloader" -> NavItem(R.drawable.m_download, R.drawable.m_download, RemoteConfig.text("tab_downloader", "Downloader"))
+                    "settings" -> NavItem(R.drawable.m_cog, R.drawable.m_cog_outline, RemoteConfig.text("tab_settings", "Settings"))
+                    "about" -> NavItem(R.drawable.m_information_outline, R.drawable.m_information_outline, RemoteConfig.text("tab_about", "About"))
+                    else -> NavItem(R.drawable.m_shield_account_outline, R.drawable.m_shield_account_outline, RemoteConfig.text("tab_admin", "Admin"))
+                }
+            }
         }
         Box(Modifier.fillMaxSize().background(cs.background)) {
             // everything that scrolls is the source of the glass
             Box(Modifier.fillMaxSize().backdropSource(backdrop).background(cs.background)) {
                 HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                    when (page) {
-                        0 -> HomePage()
-                        1 -> LibraryPage()
-                        2 -> Page { DownloaderPage(this@HomeActivity) }
-                        3 -> SettingsPage()
-                        4 -> AboutPage()
+                    when (tabIds.getOrNull(page)) {
+                        "home" -> HomePage()
+                        "library" -> LibraryPage()
+                        "downloader" -> Page { DownloaderPage(this@HomeActivity) }
+                        "settings" -> SettingsPage()
+                        "about" -> AboutPage()
                         else -> AdminPage()
                     }
                 }
             }
             GlassNavBar(
-                items, pager.currentPage, { i -> scope.launch { pager.animateScrollToPage(i) } },
+                items, pager.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+                { i -> scope.launch { pager.animateScrollToPage(i) } },
                 backdrop, glassOn,
                 Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
@@ -263,11 +324,12 @@ class HomeActivity : BaseActivity() {
                     item {
                         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Welcome back", color = cs.onSurfaceVariant, fontSize = 13.sp)
-                                Text("Itachi Universe", color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp)
+                                val _rcH = RemoteConfig.revision
+                                Text(RemoteConfig.text("home_greeting", "Welcome back"), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                Text(RemoteConfig.text("app_name", "Itachi Universe"), color = cs.onSurface, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp)
                             }
                             Text(
-                                if (Access.isDemo()) "DEMO" else "PREMIUM", color = cs.onPrimaryContainer, fontSize = 11.sp,
+                                if (Access.isDemo()) RemoteConfig.text("badge_demo", "DEMO") else RemoteConfig.text("badge_premium", "PREMIUM"), color = cs.onPrimaryContainer, fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
                                 modifier = Modifier.background(cs.primaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp),
                             )
@@ -284,7 +346,7 @@ class HomeActivity : BaseActivity() {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             MIcon(R.drawable.m_magnify, cs.onSurfaceVariant, 22.dp)
-                            Text("Search lectures", color = cs.onSurfaceVariant, fontSize = 15.sp)
+                            Text(RemoteConfig.text("home_search_hint", "Search lectures"), color = cs.onSurfaceVariant, fontSize = 15.sp)
                         }
                     }
                     announce?.let { (text, link) ->
@@ -306,7 +368,7 @@ class HomeActivity : BaseActivity() {
                             }
                         }
                     }
-                    if (Access.isDemo()) {
+                    if (Access.isDemo() && RemoteConfig.enableDemoMode()) {
                         item(key = "demo") {
                             Column(
                                 Modifier.fillMaxWidth().padding(bottom = 16.dp)
@@ -314,13 +376,13 @@ class HomeActivity : BaseActivity() {
                                     .outlined(RoundedCornerShape(28.dp))
                                     .clickable { startActivity(Intent(this@HomeActivity, KeyActivity::class.java)) }.padding(16.dp),
                             ) {
-                                Text("You are in Demo Mode", color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                Text("Only free lectures are unlocked. Tap to enter your premium key.", color = cs.onSurfaceVariant, fontSize = 13.sp)
-                                TextButton({ startActivity(Intent(this@HomeActivity, LoginActivity::class.java)) }) { Text("Log in with your password") }
+                                Text(RemoteConfig.text("home_demo_title", "You are in Demo Mode"), color = cs.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(RemoteConfig.text("home_demo_subtitle", "Only free lectures are unlocked. Tap to enter your premium key."), color = cs.onSurfaceVariant, fontSize = 13.sp)
+                                TextButton({ startActivity(Intent(this@HomeActivity, LoginActivity::class.java)) }) { Text(RemoteConfig.text("home_demo_login_btn", "Log in with your password")) }
                             }
                         }
                     }
-                    item { SectionTitle("Your batches") }
+                    item { SectionTitle(RemoteConfig.text("home_batches_title", "Your batches")) }
                     batches()
                 }
             }
@@ -333,7 +395,7 @@ class HomeActivity : BaseActivity() {
         Page {
             Refreshable {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                    item { Text("Library", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 16.dp)) }
+                    item { val _rcL = RemoteConfig.revision; Text(RemoteConfig.text("library_title", "Library"), color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp, modifier = Modifier.padding(bottom = 16.dp)) }
                     batches()
                 }
             }
@@ -386,15 +448,19 @@ class HomeActivity : BaseActivity() {
             "Extra Large (120%)" to 1.20f,
         )
         val scaleName = scaleOptions.minByOrNull { kotlin.math.abs(it.second - scaleVal) }?.first ?: "Default (100%)"
-        val playerName = when (playerPref) {
-            "default" -> "Player 1 • Standard"
-            "stream" -> "Player 2 • HD Stream"
+        val allowP2 = RemoteConfig.enablePlayer2()
+        val p1Label = RemoteConfig.text("player1_name", "Player 1 • Standard")
+        val p2Label = RemoteConfig.text("player2_name", "Player 2 • HD Stream Player")
+        val playerName = when {
+            !allowP2 -> "$p1Label (Managed by Admin)"
+            playerPref == "default" -> p1Label
+            playerPref == "stream" -> p2Label
             else -> "Ask every time"
         }
 
         Page {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pagePadding()) {
-                item { Text("Settings", color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp) }
+                item { val _rcS = RemoteConfig.revision; Text(RemoteConfig.text("settings_title", "Settings"), color = cs.onSurface, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont, letterSpacing = (-0.8).sp) }
 
                 item { SectionTitle("Appearance & Display") }
                 item {
@@ -433,16 +499,18 @@ class HomeActivity : BaseActivity() {
                 item { SectionTitle("Playback & Storage") }
                 item {
                     SettingsGroup {
-                        SettingsRow(R.drawable.m_play, "Default video player", playerName, {
-                            val names = arrayOf("Ask every time", "Player 1 • Standard", "Player 2 • HD Stream")
-                            val subs = arrayOf("Show player chooser when tapping Play", "Always use built-in lightweight player", "Always use multi-quality HD ExoPlayer")
-                            val keys = arrayOf("ask", "default", "stream")
-                            val curIdx = keys.indexOf(playerPref).coerceAtLeast(0)
-                            GlassDialog.menu(this@HomeActivity, "Default Video Player", names, subs, curIdx) { idx ->
-                                playerPref = keys[idx]
-                                UI.setDefaultPlayerMode(this@HomeActivity, playerPref)
-                            }
-                        })
+                        if (allowP2 && !RemoteConfig.forcePlayerMode()) {
+                            SettingsRow(R.drawable.m_play, "Default video player", playerName, {
+                                val names = arrayOf("Ask every time", p1Label, p2Label)
+                                val subs = arrayOf("Show player chooser when tapping Play", RemoteConfig.text("player1_sub", "Default built-in player (fast startup)"), RemoteConfig.text("player2_sub", "All qualities (144p–4K), up to 4x speed & auto-refresh"))
+                                val keys = arrayOf("ask", "default", "stream")
+                                val curIdx = keys.indexOf(playerPref).coerceAtLeast(0)
+                                GlassDialog.menu(this@HomeActivity, "Default Video Player", names, subs, curIdx) { idx ->
+                                    playerPref = keys[idx]
+                                    UI.setDefaultPlayerMode(this@HomeActivity, playerPref)
+                                }
+                            })
+                        }
                         SettingsRow(R.drawable.ic_skip_next, "Auto-play next lecture", if (autoNext) "Starts next lecture automatically" else "Stops at end of lecture", null, trailing = {
                             Switch(autoNext, {
                                 autoNext = it

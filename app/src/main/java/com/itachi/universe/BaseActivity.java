@@ -52,10 +52,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     /** Shows [content] on the glass background, below the status bar and above the nav bar. */
     protected void setScreen(View content) {
-        if (secure()) {  // blocks screenshots and screen recording on this screen
-            getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE,
-                    android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        }
+        applyScreenshotPolicy();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         bg = new UI.GlassBackground(this);
         holder = new FrameLayout(this);
@@ -94,6 +91,22 @@ public abstract class BaseActivity extends AppCompatActivity {
     /** Screens that show lectures return true, so they cannot be screenshotted or recorded. */
     protected boolean secure() { return false; }
 
+    /** Dynamically enforces or clears FLAG_SECURE based on live server RemoteConfig. */
+    public void applyScreenshotPolicy() {
+        boolean block = RemoteConfig.blockScreenshotsGlobal() || (secure() && RemoteConfig.blockPlayerScreenshots());
+        if (block) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        } else {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyScreenshotPolicy();
+    }
+
     protected boolean alive() { return !isFinishing() && !isDestroyed(); }
 
     /** Runs a server call in the background and calls back only while this screen is still open. */
@@ -111,7 +124,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     protected void openAdminTelegram() {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ADMIN_TELEGRAM_URL)));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RemoteConfig.adminTelegramUrl())));
         } catch (ActivityNotFoundException e) {
             toast("Could not open Telegram. Message @Use_r_tg directly.");
         }

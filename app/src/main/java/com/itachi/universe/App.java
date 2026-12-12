@@ -14,6 +14,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         Api.init(this);
+        RemoteConfig.init(this);
         try {
             YoutubeDL.getInstance().init(this);
         } catch (YoutubeDLException e) {

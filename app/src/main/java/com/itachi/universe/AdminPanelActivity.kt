@@ -124,6 +124,7 @@ class AdminPanelActivity : BaseActivity() {
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            ActionChip("App Control") { startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java)) }
                             ActionChip("Lectures") { startActivity(Intent(this@AdminPanelActivity, AdminContentActivity::class.java)) }
                             ActionChip("Live Shell") { startActivity(Intent(this@AdminPanelActivity, AdminConsoleActivity::class.java)) }
                             ActionChip("Cookies") { startActivity(Intent(this@AdminPanelActivity, AdminCookiesActivity::class.java)) }
@@ -148,6 +149,15 @@ class AdminPanelActivity : BaseActivity() {
                                     Text("Server & Stream Control", color = cs.onSurface, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = DisplayFont)
                                     Text("Live Render logs, shell commands & cached stream URLs", color = cs.onSurfaceVariant, fontSize = 12.sp)
                                 }
+                            }
+                            Button(
+                                onClick = { startActivity(Intent(this@AdminPanelActivity, AdminAppControlActivity::class.java)) },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Live App Control Center (Texts, Screenshots, Player 2, Downloads)", fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
