@@ -915,7 +915,7 @@ public class PlayerActivity extends BaseActivity {
                     .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
                     .build();
             videoSrc = new androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dsf)
-                    .setAllowChunklessPreparation(true)
+                    .setAllowChunklessPreparation(false)
                     .createMediaSource(mi);
         } else {
             DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
@@ -1158,11 +1158,18 @@ public class PlayerActivity extends BaseActivity {
             ytControls.setOnCopyStreamUrl(this::copyActiveStreamUrl);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        MediaItem.Builder mib = new MediaItem.Builder().setUri(src.url);
-        if (src.url != null && src.url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
-            mib.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+        if (isHlsStream(src.url, "")) {
+            MediaItem mi = new MediaItem.Builder()
+                    .setUri(src.url)
+                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .build();
+            DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this, http);
+            player.setMediaSource(new androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dsf)
+                    .setAllowChunklessPreparation(false)
+                    .createMediaSource(mi));
+        } else {
+            player.setMediaItem(new MediaItem.Builder().setUri(src.url).build());
         }
-        player.setMediaItem(mib.build());
         float from = Progress.resume(this, lectureId);
         if (from > 0) {
             player.seekTo((long) (from * 1000));

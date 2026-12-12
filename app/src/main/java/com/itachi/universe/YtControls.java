@@ -234,10 +234,20 @@ public class YtControls extends FrameLayout {
     }
 
     private final androidx.media3.common.Timeline.Window timelineWindow = new androidx.media3.common.Timeline.Window();
+    private long lastExoRawMs = -1L;
+    private long liveClockMs = 0L;
+    private long lastTickWallMs = 0L;
+
+    private void resetLiveClock(long targetMs) {
+        liveClockMs = Math.max(0L, targetMs);
+        lastExoRawMs = exo != null ? Math.max(0L, exo.getCurrentPosition()) : liveClockMs;
+        lastTickWallMs = android.os.SystemClock.elapsedRealtime();
+    }
 
     private void syncExoTime() {
         if (exo == null) return;
-        long curMs = Math.max(0L, exo.getCurrentPosition());
+        long nowWall = android.os.SystemClock.elapsedRealtime();
+        long rawMs = Math.max(0L, exo.getCurrentPosition());
         long d = exo.getDuration();
         if (d == C.TIME_UNSET || d <= 0L) {
             androidx.media3.common.Timeline tl = exo.getCurrentTimeline();
@@ -247,6 +257,23 @@ public class YtControls extends FrameLayout {
                 if (wd != C.TIME_UNSET && wd > 0L) d = wd;
             }
         }
+        boolean activelyPlaying = exo.isPlaying() || (exo.getPlayWhenReady() && exo.getPlaybackState() == Player.STATE_READY);
+        if (lastExoRawMs < 0L) {
+            liveClockMs = rawMs;
+        } else if (rawMs != lastExoRawMs) {
+            // ExoPlayer's native position moved: trust it directly
+            liveClockMs = rawMs;
+        } else if (activelyPlaying && lastTickWallMs > 0L) {
+            // Broken/PTS-frozen HLS stream fallback: keep live clock advancing with playback speed
+            long dt = Math.max(0L, Math.min(2000L, nowWall - lastTickWallMs));
+            float spd = exo.getPlaybackParameters() != null ? exo.getPlaybackParameters().speed : 1f;
+            liveClockMs += (long) (dt * Math.max(0.25f, spd));
+            if (d != C.TIME_UNSET && d > 0L && liveClockMs > d) liveClockMs = d;
+        }
+        lastExoRawMs = rawMs;
+        lastTickWallMs = nowWall;
+
+        long curMs = Math.max(0L, liveClockMs);
         long bufMs = Math.max(curMs, exo.getBufferedPosition());
         // For HLS streams that don't expose #EXT-X-ENDLIST upfront, use buffered/current ceiling so seekbar & clock always move
         long effectiveDur = (d != C.TIME_UNSET && d > 0L) ? d : (bufMs > 0L ? bufMs : 0L);
@@ -271,7 +298,11 @@ public class YtControls extends FrameLayout {
 
     private void mediaSeek(float seconds) {
         if (yt != null) yt.seekTo(seconds);
-        else if (exo != null) exo.seekTo(Math.max(0L, (long) (seconds * 1000f)));
+        else if (exo != null) {
+            long targetMs = Math.max(0L, (long) (seconds * 1000f));
+            exo.seekTo(targetMs);
+            resetLiveClock(targetMs);
+        }
     }
     private void mediaPlay() { if (yt != null) yt.play(); else if (exo != null) exo.play(); }
     private void mediaPause() { if (yt != null) yt.pause(); else if (exo != null) exo.pause(); }
@@ -723,6 +754,7 @@ public class YtControls extends FrameLayout {
     }
 
     private void skip(int sec) {
+        if (exo != null) syncExoTime();
         float t = pos + sec;
         t = dur > 0 ? clamp(t, 0f, dur) : Math.max(0f, t);
         if (yt != null) yt.seekBy(sec);
@@ -925,6 +957,7 @@ public class YtControls extends FrameLayout {
 
     private void showControls() {
         shown = true;
+        if (exo != null) syncExoTime();
         updatePlaylistBtn();
         controls.animate().cancel();
         if (controls.getVisibility() != View.VISIBLE) {
@@ -1017,6 +1050,14 @@ public class YtControls extends FrameLayout {
         int hh = t / 3600, mm = (t % 3600) / 60, ss = t % 60;
         return hh > 0 ? String.format(Locale.US, "%d:%02d:%02d", hh, mm, ss)
                 : String.format(Locale.US, "%02d:%02d", mm, ss);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (exo != null) {
+            h.removeCallbacks(exoTicker);
+            h.post(exoTicker);
+        }
     }
 
     @Override protected void onDetachedFromWindow() {
