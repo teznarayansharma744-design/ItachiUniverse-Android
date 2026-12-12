@@ -391,14 +391,14 @@ fun DownloaderPage(activity: BaseActivity) {
     val txtPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
+            val res: Pair<String, List<String>> = withContext(Dispatchers.IO) {
                 try {
                     val name = readDisplayName(ctx, uri)
                     val content = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
                     val links = extractAllUrlsFromText(content)
                     Pair(name, links)
                 } catch (_: Exception) {
-                    Pair("links.txt", emptyList())
+                    Pair("links.txt", emptyList<String>())
                 }
             }
             if (res.second.isEmpty()) {
