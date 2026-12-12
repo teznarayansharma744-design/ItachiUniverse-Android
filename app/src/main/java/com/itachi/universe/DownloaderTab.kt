@@ -95,7 +95,8 @@ private data class DlQuality(
     val downloadUrl: String = "",
     val expiresAt: Long = 0L,
 ) {
-    fun playableUrl(): String = streamUrl.ifEmpty { directUrl }
+    fun playableUrl(): String = directUrl.ifEmpty { streamUrl }
+    fun fallbackProxyUrl(): String = if (streamUrl.isNotEmpty() && streamUrl != directUrl) streamUrl else "" 
 }
 
 private val thumbCache = LruCache<String, ImageBitmap>(40)
@@ -240,6 +241,7 @@ private fun openInAppPlayer(
     qualities: List<DlQuality> = emptyList(),
     audioUrl: String = "",
     preBuiltQualitiesJson: String = "",
+    fallbackUrl: String = "",
 ) {
     val i = Intent(ctx, PlayerActivity::class.java)
     i.putExtra("id", -1)
@@ -248,6 +250,9 @@ private fun openInAppPlayer(
     i.putExtra("subtitle", subtitle)
     if (audioUrl.isNotEmpty()) {
         i.putExtra("stream_audio_url", audioUrl)
+    }
+    if (fallbackUrl.isNotEmpty() && fallbackUrl != streamUrl) {
+        i.putExtra("stream_fallback_url", fallbackUrl)
     }
     val qJson = preBuiltQualitiesJson.ifEmpty { buildQualitiesJson(qualities, audioUrl) }
     if (qJson.isNotEmpty()) {
@@ -514,6 +519,7 @@ fun DownloaderPage(activity: BaseActivity) {
             subtitle = "${extractedSite} • ${chosen.label}",
             qualities = ordered,
             audioUrl = extractedAudioUrl,
+            fallbackUrl = chosen.fallbackProxyUrl(),
         )
     }
 
@@ -1358,13 +1364,16 @@ fun DownloaderPage(activity: BaseActivity) {
                                     ) {
                                         Button(
                                             onClick = {
+                                                val orig = item.directUrl.ifEmpty { item.streamUrl }
+                                                val fb = if (item.streamUrl.isNotEmpty() && item.streamUrl != orig) item.streamUrl else ""
                                                 openInAppPlayer(
                                                     ctx = ctx,
-                                                    streamUrl = item.playableUrl(),
+                                                    streamUrl = orig,
                                                     title = item.title,
                                                     subtitle = "${item.site} • ${item.qualityLabel}",
                                                     audioUrl = item.audioUrl,
                                                     preBuiltQualitiesJson = item.qualitiesJson,
+                                                    fallbackUrl = fb,
                                                 )
                                             },
                                             shape = RoundedCornerShape(11.dp),

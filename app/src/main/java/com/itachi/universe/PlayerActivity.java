@@ -94,6 +94,10 @@ public class PlayerActivity extends BaseActivity {
     private String directPlayUrl = null;
     private String directQualitiesJson = null;
     private String directAudioUrl = null;
+    private String directFallbackUrl = null;
+    private boolean triedFallbackUrl = false;
+    private int videoWidth = 0;
+    private int videoHeight = 0;
     private Models.StreamBundle currentStreamBundle;
     private int currentStreamIdx = 0;
     private DefaultHttpDataSource.Factory streamHttpFactory;
@@ -204,6 +208,7 @@ public class PlayerActivity extends BaseActivity {
         directPlayUrl = getIntent().getStringExtra("direct_url");
         directQualitiesJson = getIntent().getStringExtra("stream_qualities_json");
         directAudioUrl = getIntent().getStringExtra("stream_audio_url");
+        directFallbackUrl = getIntent().getStringExtra("stream_fallback_url");
 
         ids = getIntent().getIntArrayExtra("ids");
         titles = getIntent().getStringArrayExtra("titles");
@@ -693,6 +698,9 @@ public class PlayerActivity extends BaseActivity {
         resumed = false;
         streamRefreshing = false;
         streamErrorRetries = 0;
+        triedFallbackUrl = false;
+        videoWidth = 0;
+        videoHeight = 0;
         currentYoutubeId = null;
         currentStreamBundle = null;
         handler.removeCallbacks(saver);
@@ -874,17 +882,42 @@ public class PlayerActivity extends BaseActivity {
         }
     }
 
+    /** Caps ExoPlayer RAM buffer to ~12 MB (4s-12s window) instead of default 50s / 150+ MB. */
+    private static androidx.media3.exoplayer.DefaultLoadControl buildLowRamLoadControl() {
+        return new androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setAllocator(new androidx.media3.exoplayer.upstream.DefaultAllocator(true, 64 * 1024))
+                .setBufferDurationsMs(4_000, 12_000, 1_200, 2_500)
+                .setTargetBufferBytes(12 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build();
+    }
+
+    private static boolean isHlsStream(String url, String kind) {
+        if ("hls".equalsIgnoreCase(kind)) return true;
+        if (url == null) return false;
+        String low = url.toLowerCase(java.util.Locale.US);
+        return low.contains(".m3u8") || low.contains("/dl/hls/");
+    }
+
     // ---------- Player 2: Multi-quality HD Stream ExoPlayer + Auto-Refresh ----------
     private MediaSource buildStreamMediaSource(Models.StreamOption opt, String audioUrl) {
         DefaultDataSource.Factory dsf = new DefaultDataSource.Factory(this, streamHttpFactory);
-        DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
-        MediaItem.Builder mib = new MediaItem.Builder().setUri(opt.url);
-        if (opt.url != null && opt.url.toLowerCase(java.util.Locale.US).contains(".m3u8")) {
-            mib.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+        boolean hls = isHlsStream(opt.url, opt.kind);
+        MediaSource videoSrc;
+        if (hls) {
+            MediaItem mi = new MediaItem.Builder()
+                    .setUri(opt.url)
+                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .build();
+            videoSrc = new androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dsf)
+                    .setAllowChunklessPreparation(true)
+                    .createMediaSource(mi);
+        } else {
+            DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
+            videoSrc = dmf.createMediaSource(new MediaItem.Builder().setUri(opt.url).build());
         }
-        MediaSource videoSrc = dmf.createMediaSource(mib.build());
-        if ("video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()
-                && !opt.url.toLowerCase().contains(".m3u8")) {
+        if (!hls && "video".equals(opt.kind) && audioUrl != null && !audioUrl.isEmpty()) {
+            DefaultMediaSourceFactory dmf = new DefaultMediaSourceFactory(dsf);
             MediaSource audioSrc = dmf.createMediaSource(MediaItem.fromUri(audioUrl));
             return new MergingMediaSource(true, videoSrc, audioSrc);
         }
@@ -982,7 +1015,7 @@ public class PlayerActivity extends BaseActivity {
 
     private void startStreamExo(Models.StreamBundle bundle) {
         currentStreamBundle = bundle;
-        currentStreamIdx = pickDefaultStreamIndex(bundle.streams);
+        currentStreamIdx = "direct_multi".equals(bundle.kind) ? 0 : pickDefaultStreamIndex(bundle.streams);
         String firstUrl = bundle.streams.get(currentStreamIdx).url;
         String ua = (firstUrl != null && firstUrl.contains("googlevideo.com"))
                 ? YouTubeExtractor.activeUa()
@@ -990,9 +1023,35 @@ public class PlayerActivity extends BaseActivity {
         streamHttpFactory = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setUserAgent(ua);
-        player = new ExoPlayer.Builder(this).build();
+        player = new ExoPlayer.Builder(this)
+                .setLoadControl(buildLowRamLoadControl())
+                .build();
         player.addListener(new Player.Listener() {
+            @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize vs) {
+                if (vs.width > 0 && vs.height > 0 && (vs.width != videoWidth || vs.height != videoHeight)) {
+                    videoWidth = vs.width;
+                    videoHeight = vs.height;
+                    applyLayout();
+                }
+            }
             @Override public void onPlayerError(PlaybackException error) {
+                // If direct original CDN URL rejected phone (403/Referer), seamlessly fall back once to signed stream URL
+                if (lectureId < 0 && !triedFallbackUrl && directFallbackUrl != null && !directFallbackUrl.isEmpty()
+                        && player != null && currentStreamBundle != null && !currentStreamBundle.streams.isEmpty()) {
+                    triedFallbackUrl = true;
+                    Models.StreamOption fb = new Models.StreamOption();
+                    Models.StreamOption cur = currentStreamBundle.streams.get(Math.max(0, Math.min(currentStreamIdx, currentStreamBundle.streams.size() - 1)));
+                    fb.key = cur.key;
+                    fb.kind = cur.kind;
+                    fb.label = cur.label;
+                    fb.height = cur.height;
+                    fb.ext = cur.ext;
+                    fb.url = directFallbackUrl;
+                    player.setMediaSource(buildStreamMediaSource(fb, currentStreamBundle.audioUrl));
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                    return;
+                }
                 // Safety net: if a stream URL expired early or returned 403, refresh up to 2 times
                 if (lectureId >= 0 && currentStreamBundle != null && !streamRefreshing && streamErrorRetries < 2) {
                     streamErrorRetries++;
@@ -1051,8 +1110,30 @@ public class PlayerActivity extends BaseActivity {
                 .setAllowCrossProtocolRedirects(true)
                 .setDefaultRequestProperties(headers);
         player = new ExoPlayer.Builder(this)
+                .setLoadControl(buildLowRamLoadControl())
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
                 .build();
+        player.addListener(new Player.Listener() {
+            @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize vs) {
+                if (vs.width > 0 && vs.height > 0 && (vs.width != videoWidth || vs.height != videoHeight)) {
+                    videoWidth = vs.width;
+                    videoHeight = vs.height;
+                    applyLayout();
+                }
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                if (lectureId < 0 && !triedFallbackUrl && directFallbackUrl != null && !directFallbackUrl.isEmpty() && player != null) {
+                    triedFallbackUrl = true;
+                    MediaItem.Builder fbm = new MediaItem.Builder().setUri(directFallbackUrl);
+                    if (isHlsStream(directFallbackUrl, "")) {
+                        fbm.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
+                    }
+                    player.setMediaItem(fbm.build());
+                    player.prepare();
+                    player.setPlayWhenReady(true);
+                }
+            }
+        });
         PlayerView pv = new PlayerView(this);
         pv.setPlayer(player);
         pv.setUseController(false);
@@ -1206,7 +1287,23 @@ public class PlayerActivity extends BaseActivity {
         drawerBody.setVisibility(!full && drawerOpen ? View.VISIBLE : View.GONE);
         updateDrawerLabel();
         int w = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
-        int h = full ? ViewGroup.LayoutParams.MATCH_PARENT : Math.min(w * 9 / 16, (int) (sh * 0.45f));
+        int h;
+        if (full) {
+            h = ViewGroup.LayoutParams.MATCH_PARENT;
+        } else if (videoWidth > 0 && videoHeight > 0) {
+            int naturalH = (int) ((long) w * videoHeight / videoWidth);
+            if (videoHeight > videoWidth) {
+                // Vertical / Short video (9:16, 3:4): expand player height naturally for Shorts/Reels/TikTok
+                int maxShortH = (int) (sh * (lectureId < 0 ? 0.75f : 0.62f));
+                h = Math.max(w * 9 / 16, Math.min(naturalH, maxShortH));
+            } else if (videoHeight == videoWidth) {
+                h = Math.min(naturalH, (int) (sh * 0.60f));
+            } else {
+                h = Math.max((int) (sh * 0.24f), Math.min(naturalH, (int) (sh * 0.48f)));
+            }
+        } else {
+            h = Math.min(w * 9 / 16, (int) (sh * 0.45f));
+        }
         rootCol.removeView(videoHolder);
         rootCol.addView(videoHolder, 0, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
         holderBackground(full);

@@ -151,10 +151,18 @@ public class YtControls extends FrameLayout {
             exo.addListener(new Player.Listener() {
                 @Override public void onIsPlayingChanged(boolean isPlaying) {
                     if (isPlaying) onMediaPlaying(); else onMediaPaused();
+                    syncExoTime();
                 }
                 @Override public void onPlaybackStateChanged(int state) {
                     if (state == Player.STATE_ENDED) onMediaEnded();
                     else if (state == Player.STATE_READY) updatePlayIcon();
+                    syncExoTime();
+                }
+                @Override public void onTimelineChanged(androidx.media3.common.Timeline timeline, int reason) {
+                    syncExoTime();
+                }
+                @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos, Player.PositionInfo newPos, int reason) {
+                    syncExoTime();
                 }
             });
             h.post(exoTicker);
@@ -225,22 +233,46 @@ public class YtControls extends FrameLayout {
         updateSeek();
     }
 
+    private final androidx.media3.common.Timeline.Window timelineWindow = new androidx.media3.common.Timeline.Window();
+
+    private void syncExoTime() {
+        if (exo == null) return;
+        long curMs = Math.max(0L, exo.getCurrentPosition());
+        long d = exo.getDuration();
+        if (d == C.TIME_UNSET || d <= 0L) {
+            androidx.media3.common.Timeline tl = exo.getCurrentTimeline();
+            int winIdx = exo.getCurrentMediaItemIndex();
+            if (!tl.isEmpty() && winIdx >= 0 && winIdx < tl.getWindowCount()) {
+                long wd = tl.getWindow(winIdx, timelineWindow).getDurationMs();
+                if (wd != C.TIME_UNSET && wd > 0L) d = wd;
+            }
+        }
+        long bufMs = Math.max(curMs, exo.getBufferedPosition());
+        // For HLS streams that don't expose #EXT-X-ENDLIST upfront, use buffered/current ceiling so seekbar & clock always move
+        long effectiveDur = (d != C.TIME_UNSET && d > 0L) ? d : (bufMs > 0L ? bufMs : 0L);
+        pos = curMs / 1000f;
+        dur = effectiveDur > 0L ? effectiveDur / 1000f : 0f;
+        if (!userSeeking && mode != SEEK) {
+            updateSeek();
+            if (effectiveDur > 0L) {
+                seek.setSecondaryProgress((int) (clamp((float) bufMs / effectiveDur, 0f, 1f) * 1000));
+            }
+        }
+    }
+
     private final Runnable exoTicker = new Runnable() {
         @Override public void run() {
             if (exo == null) return;
-            pos = exo.getCurrentPosition() / 1000f;
-            long d = exo.getDuration();
-            dur = d > 0 ? d / 1000f : 0f;
-            if (!userSeeking && mode != SEEK) {
-                updateSeek();
-                if (d > 0) {
-                    long buf = exo.getBufferedPosition();
-                    seek.setSecondaryProgress((int) (clamp((float) buf / d, 0f, 1f) * 1000));
-                }
-            }
+            syncExoTime();
             h.postDelayed(this, 250);
         }
     };
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        h.removeCallbacksAndMessages(null);
+    }
 
     private void mediaSeek(float seconds) {
         if (yt != null) yt.seekTo(seconds);
