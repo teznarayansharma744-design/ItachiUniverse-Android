@@ -268,11 +268,6 @@ public class YtControls extends FrameLayout {
         }
     };
 
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        h.removeCallbacksAndMessages(null);
-    }
 
     private void mediaSeek(float seconds) {
         if (yt != null) yt.seekTo(seconds);
